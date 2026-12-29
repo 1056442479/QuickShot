@@ -122,6 +122,7 @@ partial class Editor:Form {
             CloseWater(false);
             if(id<0||id==13)return;
         }
+        if(id>=70){ShapeStyleClick(id,e.X);return;}
         if(id==34){Capture=true;maskSlide=true;SlideMask(e.X);return;}
         if(id==41){sizingText=true;Capture=true;Slide(e.X);return;}
         if(id==40||id>=50){
@@ -152,7 +153,7 @@ partial class Editor:Form {
             if(tool==4){Capture=false;Type(anchor,-1);return;}
             if(tool==-1){moving=true;edit=-1;}
             else{
-                draft=new Mark{a=anchor,b=anchor,tool=tool,width=MaskMode?strength:weight,blur=soft,color=colors[hue]};
+                draft=new Mark{solid=ShapeTool&&Filled,a=anchor,b=anchor,tool=tool,width=MaskMode?strength:weight,blur=soft,color=colors[hue]};
                 draft.points.Add(anchor);
             }
         }else if(resize<0&&!area.IsEmpty){
@@ -165,6 +166,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
+        if(styleSliding){SlideWidth(e.X);return;}
         if(beforeShape!=null){AdjustShape(e.Location);return;}
         if(adjustMask){AdjustMask(e.Location);return;}
         if(maskSlide){SlideMask(e.X);return;}
@@ -176,13 +178,9 @@ partial class Editor:Form {
             dragging=true;tool=-1;marks.Clear();redo.Clear();
         }
         if(!dragging||e.Button!=MouseButtons.Left){
-            int hit=Hit(e.Location),h=HandleAt(e.Location);
-            Cursor=frameBar.Contains(e.Location)?Cursors.Hand:hit>=0?Cursors.Hand:(NumberAt(e.Location)!=null||TextAt(e.Location)>=0)?Cursors.SizeAll:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
-            if(hit==-1&&!frameBar.Contains(e.Location))Cursor=ShapeCursor(e.Location)??Cursor;
-            if(tool==5&&hit==-1){
-                Mark m;int handle=MaskHit(e.Location,out m);
-                if(handle>=0)Cursor=handle==8?Cursors.SizeAll:new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[handle];
-            }
+            int hit=Hit(e.Location);
+            var next=PointerAt(e.Location,hit);
+            if(Cursor!=next)Cursor=next;
             if(hit!=hover){hover=hit;tip.SetToolTip(this,hit>=0&&hit<names.Length?names[hit]:"");Invalidate();}
             if(area.IsEmpty)Invalidate();return;
         }
@@ -213,6 +211,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
+        if(styleSliding){SlideWidth(e.X);EndWidth();Capture=false;return;}
         if(beforeShape!=null){AdjustShape(e.Location);FinishShape();Capture=false;return;}
         if(adjustMask||maskSlide){
             if(adjustMask)AdjustMask(e.Location);else SlideMask(e.X);
@@ -229,7 +228,7 @@ partial class Editor:Form {
         if(!dragging)return;
         dragging=false;Capture=false;moving=false;resize=-1;
         if(draft!=null){
-            if(tool==5||tool==0?draft.Bounds.Width>0&&draft.Bounds.Height>0:draft.a!=draft.b||tool==6||tool==3){
+            if(tool==5||tool==0||tool==1?draft.Bounds.Width>0&&draft.Bounds.Height>0:draft.a!=draft.b||tool==6||tool==3){
                 Commit(draft);
                 if(draft.IsMask)activeMask=draft;
                 if(draft.IsShape)selected=draft;
@@ -283,7 +282,8 @@ partial class Editor:Form {
         if(i==14){selected=null;tool=tool==NumberTool?-1:NumberTool;Invalidate();return;}
         if(i==13){OpenWater();return;}
         if(i<=7)selected=null;
-        if(i<6)tool=tool==i||(i==5&&tool==6)?-1:i;
+        if(i==0&&(tool==1||tool==11))tool=0;
+        else if(i<6)tool=tool==i||(i==5&&tool==6)?-1:i;
         else if(i==6&&marks.Count>0){marks[marks.Count-1].SwapShape();redo.Push(marks[marks.Count-1]);marks.RemoveAt(marks.Count-1);}
         else if(i==7&&redo.Count>0){var m=redo.Pop();m.SwapShape();marks.Add(m);}
         else if(i==11){Close();return;}

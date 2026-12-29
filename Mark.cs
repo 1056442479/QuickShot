@@ -22,9 +22,11 @@ partial class Mark {
         using(var p=new Pen(color,width))using(var brush=new SolidBrush(color)){
             p.StartCap=p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;
             switch(tool){
-                case 0:if(r.Width*r.Height>0)using(var path=Round(r,10))g.DrawPath(p,path);break;
-                case 1:if(r.Width*r.Height>0)g.DrawEllipse(p,r);break;
-                case 2:using(var cap=new AdjustableArrowCap(4,6,true)){p.CustomEndCap=cap;g.DrawLine(p,a,b);}break;
+                case 0:if(r.Width*r.Height>0){if(solid)g.FillRectangle(brush,r);else{p.LineJoin=LineJoin.Miter;g.DrawRectangle(p,r);}}break;
+                case 1:if(r.Width*r.Height>0){if(solid)g.FillEllipse(brush,r);else g.DrawEllipse(p,r);}break;
+                case 11:g.DrawLine(p,a,b);break;
+                case 2:if(solid){if(a!=b)using(var path=ArrowPath())g.FillPath(brush,path);break;}
+                    using(var cap=new AdjustableArrowCap(4,6,true)){p.CustomEndCap=cap;g.DrawLine(p,a,b);}break;
                 case 3:if(points.Count>1)g.DrawLines(p,points.ToArray());break;
                 case 4:using(var f=Font())g.DrawString(text,f,brush,a);break;
                 case 5:case 6:DrawMask(g,source);break;

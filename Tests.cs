@@ -64,7 +64,7 @@ partial class Editor{
         Action(7);if(marks.Count!=3)throw new Exception("redo");
         using(var b=new Bitmap(1100,640))using(var g=Graphics.FromImage(b)){
             OnPaint(new System.Windows.Forms.PaintEventArgs(g,ClientRectangle));
-            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=26)throw new Exception("buttons");
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=21)throw new Exception("buttons");
         }
                 using(var r=Result()){
             if(r.Size!=area.Size||r.GetPixel(90,190).R<200||r.GetPixel(90,190).G>120)throw new Exception("crop");
@@ -75,16 +75,16 @@ partial class Editor{
         var original=area;
         using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
             var paint=new PaintEventArgs(g,ClientRectangle);
-            foreach(int id in new[]{0,17,22,4,5,31,2,6,7}){
+            foreach(int id in new[]{0,75,76,82,4,5,31,2,6,7}){
                 OnPaint(paint);
                 var r=buttons[id];
-                var click=new MouseEventArgs(MouseButtons.Left,1,r.X+10,r.Y+10,0);
+                var click=new MouseEventArgs(MouseButtons.Left,1,r.X+(id==75?36:10),r.Y+10,0);
                 // WinForms takes capture before dispatching the mouse press.
                 Capture=true;
                 OnPaint(paint);
                 OnMouseDown(click);OnMouseUp(click);
                 if(area!=original||marks.Count!=(id==6?2:3))throw new Exception("selection lost at button "+id);
-                if((id<6&&tool!=id)||(id==17&&weight!=6)||(id==22&&hue!=2)||(id==31&&tool!=6))
+                if((id<6&&tool!=id)||(id==75&&weight!=6)||(id==82&&hue!=2)||(id==31&&tool!=6))
                     throw new Exception("button ignored "+id);
             }
             OnPaint(paint);
@@ -353,8 +353,8 @@ partial class Editor{
         dragShape(430,310,452,318);
         dragShape(331,220,331,215);
         if(rect.Bounds!=new Rectangle(210,215,242,103))throw new Exception("resize rectangle");
-        Action(24);Action(17);
-        if(rect.width!=6||rect.color!=colors[4])throw new Exception("rectangle style");
+        Action(21);Action(17);
+        if(rect.width!=6||rect.color!=colors[1])throw new Exception("rectangle style");
         Action(2);Action(16);Action(20);
         dragShape(640,290,500,290);
         Mark arrow=selected;
@@ -365,8 +365,8 @@ partial class Editor{
         if(arrow.a!=new Point(715,235)||arrow.b!=new Point(480,270))throw new Exception("arrow tail");
         dragShape(480,270,470,295);
         if(arrow.b!=new Point(470,295)||arrow.a!=new Point(715,235))throw new Exception("arrow tip");
-        Action(17);Action(21);
-        if(arrow.width!=6||arrow.color!=colors[1]||rect.color!=colors[4])throw new Exception("arrow style");
+        Action(17);Action(23);
+        if(arrow.width!=6||arrow.color!=colors[3]||rect.color!=colors[1])throw new Exception("arrow style");
         using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
             OnPaint(new PaintEventArgs(g,ClientRectangle));
             if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/shapes.png",ImageFormat.Png);
@@ -383,6 +383,46 @@ partial class Editor{
         ProcessCmdKey(ref keyMsg,Keys.Delete);
         if(!rect.deleted||arrow.deleted||area!=original)throw new Exception("delete rectangle");
         using(var result=Result())if(result.GetPixel(110,185).R<240)throw new Exception("deleted shape exported");
+        Action(6);
+        int changes=0;
+        CursorChanged+=(sender,args)=>changes++;
+        Cursor=Cursors.Cross;
+        changes=0;
+        for(int i=0;i<120;i++)
+            OnMouseMove(new MouseEventArgs(MouseButtons.None,0,235+i,215,0));
+        if(changes!=1||Cursor!=Cursors.SizeAll)throw new Exception("rectangle cursor "+changes);
+        changes=0;
+        for(int i=0;i<100;i++){
+            int x=550+i;
+            OnMouseMove(new MouseEventArgs(MouseButtons.None,0,x,295-(x-470)*60/245,0));
+        }
+        if(changes!=0||Cursor!=Cursors.SizeAll)throw new Exception("arrow cursor "+changes);
+        dragShape(590,266,590,266);
+        Action(20);
+        dragShape(210,265,210,265);
+        Toolbar(null);
+        var widthBar=buttons[75];
+        var adjust=new MouseEventArgs(MouseButtons.Left,1,widthBar.Left+20,widthBar.Top+10,0);
+        OnMouseDown(adjust);OnMouseUp(adjust);
+        if(rect.width!=3||arrow.width!=6)throw new Exception("independent shape slider");
+        Action(6);if(rect.width!=6)throw new Exception("width undo");
+        Action(7);
+        dragShape(210,265,210,265);
+        ShapeStyleClick(76,0);
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            OnPaint(new PaintEventArgs(g,ClientRectangle));
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/style.png",ImageFormat.Png);
+        }
+        ShapeStyleClick(74,0);
+        if(!rect.solid)throw new Exception("solid rectangle");
+        Action(6);if(rect.solid)throw new Exception("solid undo");
+        ShapeStyleClick(71,0);
+        dragShape(775,160,905,260);
+        if(selected.tool!=1||Grips(selected).Length!=8)throw new Exception("ellipse");
+        ShapeStyleClick(72,0);
+        dragShape(740,350,880,350);
+        dragShape(880,350,910,310);
+        if(selected.tool!=11||selected.b!=new Point(910,310))throw new Exception("line endpoint");
         source.Dispose();tip.Dispose();
     }
 }

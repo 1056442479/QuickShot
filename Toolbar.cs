@@ -6,8 +6,8 @@ using System.Collections.Generic;
 
 partial class Editor{
     static Color blue=Color.FromArgb(32,108,245),ink=Color.FromArgb(31,44,67);
-    static Color[] colors={Color.FromArgb(240,68,56),Color.DarkOrange,Color.Gold,Color.MediumSeaGreen,Color.DodgerBlue,Color.MediumPurple,ink,Color.White};
-    string[] names={"矩形","椭圆","箭头","画笔","文字","马赛克","撤销 Ctrl+Z","重做 Ctrl+Y","固定贴图","滚动截图","保存 Ctrl+S","取消 Esc","完成 Enter","水印","序号"};
+    static Color[] colors={Color.FromArgb(255,76,99),Color.FromArgb(255,183,49),Color.FromArgb(36,216,126),Color.FromArgb(0,151,255),Color.White,Color.FromArgb(153,153,153),Color.Black,Color.MediumPurple};
+    string[] names={"矩形、椭圆、直线","椭圆","箭头","画笔","文字","马赛克","撤销 Ctrl+Z","重做 Ctrl+Y","固定贴图","滚动截图","保存 Ctrl+S","取消 Esc","完成 Enter","水印","序号"};
     Dictionary<int,Rectangle> buttons=new Dictionary<int,Rectangle>();
     ToolTip tip=new ToolTip{InitialDelay=300,ReshowDelay=80};
     int hover=-1;
@@ -42,7 +42,7 @@ partial class Editor{
             switch(id){
                 case 14:g.DrawEllipse(p,0,0,18,18);g.DrawLine(p,7,6,10,4);g.DrawLine(p,10,4,10,14);break;
                 case 13:g.DrawLine(p,1,8,8,1);g.DrawLine(p,1,17,17,1);g.DrawLine(p,10,17,17,10);break;
-                case 0:using(var path=Mark.Round(new Rectangle(0,3,18,13),5))g.DrawPath(p,path);break;
+                case 0:g.DrawRectangle(p,0,0,13,13);g.FillEllipse(Brushes.White,8,7,12,12);g.DrawEllipse(p,8,7,12,12);break;
                 case 1:g.DrawEllipse(p,0,2,18,14);break;
                 case 2:g.DrawLine(p,1,17,17,1);g.DrawLine(p,8,1,17,1);g.DrawLine(p,17,1,17,10);break;
                 case 3:g.DrawPolygon(p,new[]{new Point(0,18),new Point(2,12),new Point(14,0),new Point(18,4),new Point(6,16)});g.DrawLine(p,11,3,15,7);break;
@@ -65,18 +65,18 @@ partial class Editor{
         if(area.IsEmpty)return;
         Rectangle monitor=Screen.FromPoint(PointToScreen(new Point(area.Right-1,area.Bottom-1))).Bounds;
         monitor.Offset(-screen.X,-screen.Y);
-        int width=795;
+        int width=752;
         int x=Math.Max(monitor.Left,Math.Min(area.Right-width,monitor.Right-width));
         int y=area.Bottom+13;
         const int room=186; // Reserve both palette rows so switching tools never moves the bar.
         bool above=y+room>monitor.Bottom&&area.Top-room-45>=monitor.Top;
         if(above)y=area.Top-101;else y=Math.Min(y,monitor.Bottom-room);
         bar=new Rectangle(x,y,width,52);if(g!=null)PanelBox(g,bar);int a=x+7,sel=x;
-        foreach(int i in new[]{0,1,2,3,4,14,5,13,6,7,8,9,10,11,12}){
+        foreach(int i in new[]{0,2,3,4,14,5,13,6,7,8,9,10,11,12}){
             if(i==6||i==8||i==11){if(g!=null)g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}
             var r=new Rectangle(a,y+7,i==8||i==9||i==12?77:42,38);
             buttons[i]=r;
-            bool active=i==14&&tool==NumberTool||i==13&&tool==WaterTool||i<6&&(i==tool||i==5&&tool==6);
+            bool active=i==0&&(tool==1||tool==11)||i==14&&tool==NumberTool||i==13&&tool==WaterTool||i<6&&(i==tool||i==5&&tool==6);
             if(active)sel=a;
             if(g==null){a+=r.Width+1;continue;}
             if(active||hover==i||i==12)Box(g,r,i==12?blue:Color.AliceBlue,13);
@@ -87,7 +87,7 @@ partial class Editor{
         if(tool==WaterTool){WaterPanel(g,sel+21,y,above,monitor);return;}
         if(tool==4||tool==NumberTool){TextPanel(g,sel+21,y,above,monitor);return;}
         if(MaskMode){MaskPanel(g,Math.Max(monitor.Left,Math.Min(sel-260,monitor.Right-620)),above?y-60:y+62);return;}
-        if(tool==2)sel=buttons[0].Left;
+        if(ShapeTool){ShapePanel(g,x,y,above);return;}
         int pw=384;
         int left=Math.Min(sel,monitor.Right-pw),top=above?y-56:y+62;
         palette=new Rectangle(left,top,pw,46);if(g!=null)PanelBox(g,palette);
