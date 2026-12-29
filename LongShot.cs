@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 
 class Stitcher:IDisposable {
-    const int columns=48;
+    const int columns=96;
     List<Bitmap> pieces=new List<Bitmap>();
     int[] last;
     public int height,width;
@@ -33,24 +33,57 @@ class Stitcher:IDisposable {
         long same=0;
         for(int i=0;i<a.Length;i++)same+=Math.Abs(a[i]-b[i]);
         if(same<a.Length*.08)return 0;
-        int best=0;double score=(double)same/a.Length,second=double.MaxValue;
-        int range=h*4/5;
+        // Compare the interior shared by both frames. Ignore stationary fades
+        // at the viewport edges and normalize by detail so blank margins
+        // cannot outscore aligned text.
+        int[] edgesA=new int[h],edgesB=new int[h];
+        for(int i=columns;i<a.Length;i++){
+            edgesA[i/columns]+=Math.Min(96,Math.Abs(a[i]-a[i-columns]));
+            edgesB[i/columns]+=Math.Min(96,Math.Abs(b[i]-b[i-columns]));
+        }
+        int best=0,range=h*4/5;
+        double score=double.MaxValue,second=double.MaxValue;
         for(int delta=-range;delta<=range;delta++){
-            if(delta==0)continue;
-            int length=h-Math.Abs(delta)-4, stride=Math.Max(1,length/100);
-            int startA=Math.Max(0,delta)+2,startB=Math.Max(0,-delta)+2;
-            int n=((length+stride-1)/stride)*columns;
-            int diff=0;
-            for(int y=0;y<length;y+=stride){
+            int overlap=h-Math.Abs(delta);
+            int guard=Math.Min(Math.Min(110,h/7),overlap/3);
+            int length=overlap-2*guard;
+            int startA=Math.Max(0,delta)+guard,startB=Math.Max(0,-delta)+guard;
+            int stride=Math.Max(1,length/90);
+            int detail=0,diff=0;
+            for(int y=0;y<length;y+=stride)detail+=edgesA[startA+y]+edgesB[startB+y];
+            if(detail<500)continue;
+            // Prefer larger overlaps when several lines repeat. Stop once
+            // this candidate cannot affect either of the top two scores.
+            double penalty=.16*Math.Abs(delta)/h;
+            double limit=(Math.Min(.42,second)-penalty)*detail;
+            for(int y=0;y<length&&diff<=limit;y+=stride){
                 int i=(startA+y)*columns,k=(startB+y)*columns;
-                for(int j=0;j<columns;j++)diff+=Math.Abs(a[i+j]-b[k+j]);
-                if(diff>7*n)break;
+                for(int j=0;j<columns;j++)diff+=Math.Min(96,Math.Abs(a[i+j]-b[k+j]));
             }
-            double err=(double)diff/n;
+            if(diff>limit)continue;
+            double err=(double)diff/detail+penalty;
             if(err<score){second=score;score=err;best=delta;}else second=Math.Min(second,err);
         }
-        if(best==0&&score<1.5)return 0;
-        return score>6||second-score<.06?int.MinValue:best;
+        if(score>.40||second-score<.012)return int.MinValue;
+        return best;
+    }
+    // Replace the old viewport edge up to the midpoint of the overlap.
+    // Each seam then uses interior pixels from both views, without blending.
+    void Extend(Bitmap frame,int extra,bool top){
+        int trim=(frame.Height-extra)/2;
+        int length=extra+trim;
+        var part=frame.Clone(new Rectangle(0,top?0:frame.Height-length,frame.Width,length),PixelFormat.Format32bppRgb);
+        while(trim>0){
+            int index=top?0:pieces.Count-1;
+            var old=pieces[index];
+            int keep=old.Height-trim;
+            if(keep>0)
+                pieces[index]=old.Clone(new Rectangle(0,top?trim:0,width,keep),PixelFormat.Format32bppRgb);
+            else pieces.RemoveAt(index);
+            trim-=old.Height;
+            old.Dispose();
+        }
+        pieces.Insert(top?0:pieces.Count,part);
     }
     public int Add(Bitmap b){
         if(last!=null&&(b.Width!=width||b.Height!=ViewHeight))return -1;
@@ -62,8 +95,8 @@ class Stitcher:IDisposable {
         int before=Math.Max(0,-next),after=Math.Max(0,next+b.Height-height);
         int extra=before+after;
         if(height+extra>30000||(long)b.Width*(height+extra)>45000000)return -2;
-        if(before>0)pieces.Insert(0,b.Clone(new Rectangle(0,0,b.Width,before),PixelFormat.Format32bppRgb));
-        if(after>0)pieces.Add(b.Clone(new Rectangle(0,b.Height-after,b.Width,after),PixelFormat.Format32bppRgb));
+        if(before>0)Extend(b,before,true);
+        if(after>0)Extend(b,after,false);
         last=rows;ViewY=next+before;ViewHeight=b.Height;height+=extra;width=b.Width;
         return extra;
     }
@@ -109,6 +142,13 @@ partial class LongShot:Form {
     Button up,down;
     protected override bool ShowWithoutActivation {get{return true;}}
     public LongShot(Rectangle r,Mark stamp=null,int radius=0,bool shadow=false,Rectangle? fixture=null){
+        var monitor=fixture??Screen.FromPoint(new Point(r.X+r.Width/2,r.Y+r.Height/2)).Bounds;
+        const int barWidth=338;
+        if(monitor.Contains(r)&&r.Bottom+49>monitor.Bottom&&r.Top-49<monitor.Top&&
+           Math.Max(r.Left-monitor.Left,monitor.Right-r.Right)<barWidth+24&&monitor.Height>=150){
+            r.Height=monitor.Bottom-50-r.Top;
+            message="已为工具栏预留底部空间";
+        }
         region=r;center=new Point(r.X+r.Width/2,r.Y+r.Height/2);
         watermark=stamp;cornerRadius=radius;addShadow=shadow;
         FormBorderStyle=FormBorderStyle.None;TopMost=true;StartPosition=FormStartPosition.Manual;
@@ -118,14 +158,13 @@ partial class LongShot:Form {
         Bounds=fixture??SystemInformation.VirtualScreen;
         hole=r;hole.Offset(-Left,-Top);
         var cut=new Region(ClientRectangle);cut.Exclude(hole);Region=cut;
-        var m=fixture??Screen.FromPoint(center).Bounds;m.Offset(-Left,-Top);
+        var m=monitor;m.Offset(-Left,-Top);
         int left=hole.Left-m.Left,right=m.Right-hole.Right;
         bool useLeft=left>=232||left>=right;
         int available=useLeft?left:right;
         int w=Math.Min(340,available-24);
         int x=useLeft?hole.Left-12-w:hole.Right+12;
         if(w>=90)preview=new Rectangle(x,m.Top+16,w,m.Height-32);
-        const int barWidth=338;
         int bx=Math.Max(m.Left,Math.Min(m.Right-barWidth,hole.Right-barWidth));
         if(hole.Bottom+49<=m.Bottom)controls=new Rectangle(bx,hole.Bottom+7,barWidth,40);
         else if(hole.Top-49>=m.Top)controls=new Rectangle(bx,hole.Top-47,barWidth,40);

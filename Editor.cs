@@ -282,6 +282,7 @@ partial class Editor:Form {
         if(Radius>0||shadow)using(result)return FrameStyle.Render(result,Radius,shadow);
         return result;
     }
+    bool startingLong;
     void Action(int i){
         if(i==18){ExtractText();return;}
         if(i>=30&&i<=35){MaskAction(i);return;}
@@ -296,14 +297,17 @@ partial class Editor:Form {
         else if(i==11){Close();return;}
         else if(i==8){var pos=PointToScreen(area.Location);if(shadow)pos.Offset(-FrameStyle.Padding,-FrameStyle.Padding);var p=new Pin(Result(),pos);Close();p.Show();return;}
         else if(i==9){
-            if(longEdit)return;
-            if(area.Width<90||area.Height<100){MessageBox.Show(this,"滚动区域至少需要 90 × 100 像素。");return;}
-            if(marks.Exists(m=>m.tool!=WaterTool)&&MessageBox.Show(this,"滚动截图将重新采集原始画面，当前标注不会保留。继续吗？","QuickShot",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
-            var r=RectangleToScreen(area);
-            var sc=new LongShot(r,Watermark,Radius,shadow);
-            if(!sc.CanShow){sc.Dispose();MessageBox.Show(this,"请在选区上方或下方留出 50 像素，或在侧面留出 362 像素放置长图工具栏。");return;}
-            sc.Seed(source,wheelStart);
-            Close();QuickShot.busy=true;sc.Show();return;
+            if(longEdit||startingLong)return;
+            startingLong=true;
+            try{
+                if(area.Width<90||area.Height<100){tip.Show("滚动区域至少需要 90 × 100 像素。",this,area.Location,1800);return;}
+                if(marks.Exists(m=>m.tool!=WaterTool)&&MessageBox.Show(this,"滚动截图将重新采集原始画面，当前标注不会保留。继续吗？","QuickShot",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+                var r=RectangleToScreen(area);
+                var sc=new LongShot(r,Watermark,Radius,shadow);
+                if(!sc.CanShow){sc.Dispose();tip.Show("请缩小选区，为长图工具栏留出空间。",this,area.Location,1800);return;}
+                sc.Seed(source,wheelStart);
+                Close();QuickShot.busy=true;sc.Show();return;
+            }finally{startingLong=false;}
         }
         else if(i==10||i==12){
             using(var b=Result()){Hide();if(QuickShot.Export(b,i==10))Close();else{Show();Activate();}}return;

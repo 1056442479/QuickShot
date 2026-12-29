@@ -458,6 +458,14 @@ partial class Editor{
 
 partial class LongShot {
     public static void TestDocument(){
+        var screen=new Rectangle(0,0,1920,1080);
+        using(var full=new LongShot(screen,null,0,false,screen)){
+            Rectangle capture=full.region,bar=full.controls;
+            if(!full.CanShow||capture.Height!=1030||capture.Width!=1920||
+               bar.IntersectsWith(full.hole)||!screen.Contains(bar))
+                throw new Exception("full screen scroll toolbar");
+            full.timer.Dispose();
+        }
         var r=new Rectangle(374,84,764,500);
         using(var scene=new Bitmap(1200,690))
         using(var doc=new Bitmap(r.Width,1580,PixelFormat.Format32bppRgb))
@@ -493,6 +501,25 @@ partial class LongShot {
             using(var final=f.join.Finish()){
                 for(int y=0;y<doc.Height;y++)for(int x=0;x<doc.Width;x+=11)
                     if(final.GetPixel(x,y)!=doc.GetPixel(x,y))throw new Exception("text seam");
+            }
+            // Emulate a chat view with a white fade at both viewport edges.
+            using(var chat=new Stitcher()){
+                int lo=400,hi=400;
+                foreach(int pos in new[]{400,261,137,0,99,312,486,702,904,1080,890,697,480,400}){
+                    lo=Math.Min(lo,pos);hi=Math.Max(hi,pos);
+                    using(var frame=doc.Clone(new Rectangle(0,pos,r.Width,r.Height),doc.PixelFormat)){
+                        using(var g=Graphics.FromImage(frame))
+                            for(int j=0;j<60;j++)using(var p=new Pen(Color.FromArgb(255-j*4,Color.White))){
+                                if(pos>0)g.DrawLine(p,0,j,r.Width,j);
+                                if(pos+r.Height<doc.Height)g.DrawLine(p,0,r.Height-1-j,r.Width,r.Height-1-j);
+                            }
+                        if(chat.Add(frame)<0||chat.ViewY!=pos-lo||chat.height!=hi-lo+r.Height)
+                            throw new Exception("chat position "+pos);
+                    }
+                }
+                using(var result=chat.Finish())
+                    for(int y=0;y<doc.Height;y++)for(int x=0;x<doc.Width;x+=7)
+                        if(result.GetPixel(x,y)!=doc.GetPixel(x,y))throw new Exception("chat seam "+y);
             }
             if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1"){
                 using(var frame=new Bitmap(scene.Width,scene.Height)){
