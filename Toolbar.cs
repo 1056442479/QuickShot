@@ -17,7 +17,8 @@ partial class Editor{
     }
     void Label(Graphics g,string s,Rectangle r,Color color,int size){
         using(var f=new Font("Microsoft YaHei UI",size,FontStyle.Regular,GraphicsUnit.Pixel))
-        TextRenderer.DrawText(g,s,f,r,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+        using(var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+        using(var b=new SolidBrush(color))g.DrawString(s,f,b,r,format);
     }
     void Badge(Graphics g,string s,int x,int y){
         int w=s.Length>16?315:132;
@@ -92,4 +93,5 @@ partial class Editor{
         }
     }
 }
+
 

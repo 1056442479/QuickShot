@@ -27,7 +27,7 @@ partial class Editor:Form {
     protected override void OnPaint(PaintEventArgs e){
         Graphics g=e.Graphics;
         g.DrawImageUnscaled(source,0,0);
-        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         var state=g.Save();
         if(!area.IsEmpty)g.ExcludeClip(area);
         using(var shade=new SolidBrush(Color.FromArgb(145,14,23,40)))g.FillRectangle(shade,ClientRectangle);
@@ -67,7 +67,7 @@ partial class Editor:Form {
     void EndText(bool cancel){
         if(input==null)return;
         string t=input.Text;var m=writing;
-        input.Font.Dispose();input.Dispose();input=null;writing=null;
+        var font=input.Font;input.Dispose();font.Dispose();input=null;writing=null;
         if(!cancel){
             if(edit>=0){marks.RemoveAt(edit);redo.Clear();}
             if(t.Trim().Length>0){m.text=t;Commit(m);}
@@ -76,10 +76,10 @@ partial class Editor:Form {
     }
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);
-        if(e.Button==MouseButtons.Right){if(input!=null)EndText(true);else if(tool!=-1){tool=-1;Invalidate();}else Close();return;}
-        EndText(false);
+        if(e.Button==MouseButtons.Right){Capture=false;if(input!=null)EndText(true);else if(tool!=-1){tool=-1;Invalidate();}else Close();return;}
+        EndText(false);tip.Hide(this);
         int id=Hit(e.Location);
-        if(id>=0){Action(id);return;}
+        if(id>=0){Capture=false;Action(id);return;}
         if(e.Clicks==2&&area.Contains(e.Location)){Action(12);return;}
         anchor=e.Location;prior=area;resize=HandleAt(anchor);moving=false;
         if(resize<0&&area.Contains(anchor)){
@@ -87,12 +87,12 @@ partial class Editor:Form {
                 for(int i=marks.Count-1;i>=0;i--){
                     Mark m=marks[i];if(m.tool!=4)continue;
                     using(var f=m.Font())if(new Rectangle(m.a,TextRenderer.MeasureText(m.text,f)).Contains(anchor)){
-                        if(tool==4){Type(m.a,i);return;}
+                        if(tool==4){Capture=false;Type(m.a,i);return;}
                         edit=i;prior=new Rectangle(m.a,Size.Empty);moving=true;Capture=true;return;
                     }
                 }
             }
-            if(tool==4){Type(anchor,-1);return;}
+            if(tool==4){Capture=false;Type(anchor,-1);return;}
             if(tool==-1){moving=true;edit=-1;}
             else{
                 draft=new Mark{a=anchor,b=anchor,tool=tool,width=weight,color=colors[hue]};
@@ -158,7 +158,7 @@ partial class Editor:Form {
     public Bitmap Result(){
         Bitmap result=source.Clone(area,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
         using(Graphics g=Graphics.FromImage(result)){
-            g.SmoothingMode=SmoothingMode.AntiAlias;g.TranslateTransform(-area.X,-area.Y);PaintMarks(g);
+            g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;g.TranslateTransform(-area.X,-area.Y);PaintMarks(g);
         }
         return result;
     }
@@ -183,3 +183,5 @@ partial class Editor:Form {
         Invalidate();
     }
 }
+
+

@@ -3,3 +3,4 @@ bin/
 *.pdb
 obj/
 .vs/
+test-error.log
