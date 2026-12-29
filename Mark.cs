@@ -27,25 +27,7 @@ partial class Mark {
                 case 2:using(var cap=new AdjustableArrowCap(4,6,true)){p.CustomEndCap=cap;g.DrawLine(p,a,b);}break;
                 case 3:if(points.Count>1)g.DrawLines(p,points.ToArray());break;
                 case 4:using(var f=Font())g.DrawString(text,f,brush,a);break;
-                case 5:
-                case 6:
-                    int d=width*3;
-                    var old=g.SmoothingMode;g.SmoothingMode=SmoothingMode.None;
-                    var cells=new HashSet<Point>();
-                    if(tool==5){
-                        r.Intersect(new Rectangle(Point.Empty,source.Size));
-                        for(int x=r.Left;x<r.Right;x+=d)for(int y=r.Top;y<r.Bottom;y+=d){
-                            brush.Color=source.GetPixel(x,y);g.FillRectangle(brush,x,y,Math.Min(d,r.Right-x),Math.Min(d,r.Bottom-y));
-                        }
-                    }else{
-                        foreach(var point in points)for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-                            Point q=new Point((point.X/d+i)*d,(point.Y/d+j)*d);
-                            if(q.X>=0&&q.Y>=0&&q.X<source.Width&&q.Y<source.Height&&cells.Add(q)){
-                                brush.Color=source.GetPixel(q.X,q.Y);g.FillRectangle(brush,q.X,q.Y,d,d);
-                            }
-                        }
-                    }
-                    g.SmoothingMode=old;break;
+                case 5:case 6:DrawMask(g,source);break;
             }
         }
     }

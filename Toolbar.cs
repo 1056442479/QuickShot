@@ -86,7 +86,8 @@ partial class Editor{
         if(tool<0)return;
         if(tool==WaterTool){WaterPanel(g,sel+21,y,above,monitor);return;}
         if(tool==4||tool==NumberTool){TextPanel(g,sel+21,y,above,monitor);return;}
-        int pw=tool>=5?240:384;
+        if(MaskMode){MaskPanel(g,Math.Max(monitor.Left,Math.Min(sel-260,monitor.Right-620)),above?y-60:y+62);return;}
+        int pw=384;
         int left=Math.Min(sel,monitor.Right-pw),top=above?y-56:y+62;
         palette=new Rectangle(left,top,pw,46);if(g!=null)PanelBox(g,palette);
         for(int i=0;i<3;i++){
@@ -96,10 +97,7 @@ partial class Editor{
             g.FillEllipse(w==weight?Brushes.DodgerBlue:Brushes.MidnightBlue,r.X+15-w,r.Y+16-w,w*2,w*2);
         }
         if(g!=null)g.DrawLine(Pens.Gainsboro,left+110,top+10,left+110,top+36);
-        if(tool>=5){
-            for(int i=0;i<2;i++){var r=new Rectangle(left+116+i*57,top+7,55,32);buttons[30+i]=r;if(g==null)continue;
-                if(tool==5+i)Box(g,r,Color.AliceBlue,12);Label(g,i==0?"框选":"涂抹",r,tool==5+i?blue:ink,14);}
-        }else for(int i=0;i<colors.Length;i++){
+        for(int i=0;i<colors.Length;i++){
             int cx=left+135+i*33,cy=top+23;buttons[20+i]=new Rectangle(cx-15,cy-15,30,30);if(g==null)continue;
             using(var brush=new SolidBrush(colors[i]))g.FillEllipse(brush,cx-9,cy-9,18,18);
             if(i==7)g.DrawEllipse(Pens.Silver,cx-9,cy-9,18,18);

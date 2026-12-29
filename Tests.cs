@@ -19,11 +19,11 @@ class Tests {
                 using(var result=join.Finish())for(int y=0;y<730;y++)Check(result.GetPixel(25,y)==b.GetPixel(25,y),"pixels");
                 using(var g=Graphics.FromImage(b)){
                     for(int t=0;t<7;t++){
-                        var m=new Mark{a=new Point(10,10),b=new Point(150,200),width=3,tool=t,color=Color.Red,text="中文测试"};
+                        var m=new Mark{a=new Point(10,10),b=new Point(150,200),width=t>=5?9:3,tool=t,color=Color.Red,text="中文测试"};
                         m.points.Add(m.a);m.points.Add(m.b);m.Draw(g,b);
                     }
                 }
-                Check(b.GetPixel(10,10)==b.GetPixel(12,12),"mosaic");
+                Check(b.GetPixel(10,10)==b.GetPixel(12,12),"mosaic "+b.GetPixel(10,10)+" "+b.GetPixel(12,12));
                 using(var f=new Editor(new Bitmap(1100,640),new Rectangle(0,0,1100,640),false)){f.TestLayout();}
                 using(var pin=new Pin(new Bitmap(b),Point.Empty)){pin.Close();}
                 using(var scroll=new LongShot(new Rectangle(10,10,200,220))){scroll.Close();}
@@ -244,6 +244,67 @@ partial class Editor{
         if(shadow||Radius!=0)throw new Exception("reset frame");
         area=new Rectangle(0,0,80,60);Toolbar(null);FramePanel(null);
         if(frameBar.Top<0||FrameStyle.Limit(area)!=30)throw new Exception("small frame");
+        area=original;marks.Clear();redo.Clear();tool=-1;Action(5);
+        using(var canvas=Graphics.FromImage(source))
+        using(var f=new Font("Microsoft YaHei UI",22,GraphicsUnit.Pixel)){
+            canvas.Clear(Color.White);
+            canvas.DrawString("QuickShot    手动打码",f,Brushes.MidnightBlue,150,110);
+            canvas.DrawString("马赛克        项目内部资料    2026.12.29    仅供成员查阅",f,Brushes.DarkSlateGray,150,204);
+            canvas.DrawString("模糊           会议纪要    联系方式    示例数据",f,Brushes.DarkSlateGray,150,302);
+        }
+        var boxStart=new MouseEventArgs(MouseButtons.Left,1,265,192,0);
+        var boxEnd=new MouseEventArgs(MouseButtons.Left,1,588,238,0);
+        OnMouseDown(boxStart);OnMouseMove(boxEnd);OnMouseUp(boxEnd);
+        var mask=activeMask;
+        if(mask==null||mask.Bounds.Width!=323||mask.blur)throw new Exception("mask draw");
+        var cornerMove=new MouseEventArgs(MouseButtons.Left,1,732,251,0);
+        OnMouseDown(boxEnd);OnMouseMove(cornerMove);OnMouseUp(cornerMove);
+        if(mask.b!=cornerMove.Location||area!=original)throw new Exception("mask resize "+mask.b+" "+area+" "+maskHandle+" "+marks.Count);
+        var grab=new MouseEventArgs(MouseButtons.Left,1,400,220,0);
+        var shift=new MouseEventArgs(MouseButtons.Left,1,405,220,0);
+        OnMouseDown(grab);OnMouseMove(shift);OnMouseUp(shift);
+        if(mask.a.X!=270||marks.Count!=1)throw new Exception("mask move");
+        using(var block=Result()){
+            Action(33);
+            using(var blurred=Result()){
+                int changed=0;
+                for(int x=190;x<400;x++)if(block.GetPixel(x,139)!=blurred.GetPixel(x,139))changed++;
+                if(changed<20||!mask.blur)throw new Exception("blur");
+            }
+        }
+        Action(32);
+        var s2=new MouseEventArgs(MouseButtons.Left,1,270,290,0);
+        var e2=new MouseEventArgs(MouseButtons.Left,1,635,350,0);
+        OnMouseDown(s2);OnMouseMove(e2);OnMouseUp(e2);Action(33);
+        if(mask.blur||!activeMask.blur)throw new Exception("mask independence");
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            OnPaint(new PaintEventArgs(g,ClientRectangle));
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/masks.png",ImageFormat.Png);
+        }
+        using(var clean=Result()){
+            if(clean.GetPixel(170,210).R<240)throw new Exception("mask handles in export");
+        }
+        Rectangle slider=buttons[34];
+        var slideMask=new MouseEventArgs(MouseButtons.Left,1,slider.Right-9,slider.Top+12,0);
+        OnMouseDown(slideMask);OnMouseUp(slideMask);
+        if(strength!=30||activeMask.width!=30||mask.width!=5||area!=original)throw new Exception("mask strength");
+        var keyMsg=new Message();
+        var target=activeMask;
+        ProcessCmdKey(ref keyMsg,Keys.Delete);
+        if(!Removed(target)||Removed(mask))throw new Exception("clear single");
+        Action(6);
+        if(Removed(target))throw new Exception("undo delete");
+        Action(31);
+        OnMouseDown(boxStart);OnMouseMove(boxEnd);OnMouseUp(boxEnd);
+        if(activeMask.tool!=6||!activeMask.blur)throw new Exception("brush");
+        using(var brushed=Result()){}
+        Commit(new Mark{tool=0,width=3,color=Color.Red,a=new Point(160,175),b=new Point(210,235)});
+        Action(35);
+        using(var cleared=Result()){
+            if(cleared.GetPixel(60,120).G>100||cleared.GetPixel(240,140)!=source.GetPixel(340,220))throw new Exception("clear masks only");
+        }
+        Action(6);
+        if(MaskStart!=0)throw new Exception("undo clear");
         source.Dispose();tip.Dispose();
     }
 }
