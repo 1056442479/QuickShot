@@ -24,6 +24,8 @@ partial class Editor:Form {
         StartPosition=FormStartPosition.Manual;Bounds=bounds;
         KeyPreview=true;TopMost=true;DoubleBuffered=true;ShowInTaskbar=false;
         Cursor=Cursors.Cross;
+        KeyDown+=(s,e)=>{if(e.KeyCode==Keys.ShiftKey&&targets!=null&&area.IsEmpty){manual=true;Invalidate();}};
+        KeyUp+=(s,e)=>{if(e.KeyCode==Keys.ShiftKey&&manual){manual=false;Invalidate();}};
         Shown+=(s,e)=>{Bounds=screen;Activate();Focus();};
         FormClosed+=(s,e)=>{source.Dispose();tip.Dispose();QuickShot.busy=false;};
     }
@@ -34,11 +36,15 @@ partial class Editor:Form {
         if(picking){PaintPicker(g);return;}
         g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         var state=g.Save();
-        if(area.Width>0&&area.Height>0)using(var path=Mark.Round(area,Radius*2))g.SetClip(path,CombineMode.Exclude);
+        Rectangle candidate=Candidate;
+        if(!candidate.IsEmpty)g.SetClip(candidate,CombineMode.Exclude);
+        else if(area.Width>0&&area.Height>0)using(var path=Mark.Round(area,Radius*2))g.SetClip(path,CombineMode.Exclude);
         using(var shade=new SolidBrush(Color.FromArgb(145,14,23,40)))g.FillRectangle(shade,ClientRectangle);
         g.Restore(state);
 
+        if(!candidate.IsEmpty){PreviewTarget(g,candidate);return;}
         if(area.Width<1||area.Height<1){
+
             Point pt=PointToClient(Cursor.Position);
             Badge(g,ocrFirst?"提取文字   ·   拖动框选文字区域":scrollFirst?"滚动截图   ·   框选可滚动内容，避开固定栏":"拖动框选  ·  Ctrl+O 导入  ·  C 取色  ·  Esc 退出",pt.X+17,pt.Y+19);
             return;
@@ -116,6 +122,12 @@ partial class Editor:Form {
         if(e.Button==MouseButtons.Right){showColors=false;Capture=false;if(input!=null)EndText(true);else if(tool!=-1){selected=null;tool=-1;Invalidate();}else Close();return;}
         tip.Hide(this);
         if(e.Button!=MouseButtons.Left)return;
+        pressedTarget=Rectangle.Empty;
+        if(targets!=null&&area.IsEmpty){
+            TrackTarget(e.Location);
+            if((ModifierKeys&Keys.Shift)==0)pressedTarget=Candidate;
+            revision++;probeTimer.Stop();
+        }
         // Recalculate hit regions even if no paint occurred after the last action.
         Toolbar(null);
         if(FrameClick(e.Location))return;
@@ -196,8 +208,9 @@ partial class Editor:Form {
             var next=PointerAt(e.Location,hit);
             if(Cursor!=next)Cursor=next;
             if(hit!=hover){hover=hit;tip.SetToolTip(this,hit>=0&&hit<names.Length?names[hit]:"");Invalidate();}
-            if(area.IsEmpty)Invalidate();return;
+            if(area.IsEmpty){TrackTarget(e.Location);Invalidate();}return;
         }
+        if(!pressedTarget.IsEmpty&&(Math.Abs(e.X-anchor.X)>3||Math.Abs(e.Y-anchor.Y)>3))pressedTarget=Rectangle.Empty;
         Point p=new Point(Math.Min(Width,Math.Max(0,e.X)),Math.Min(Height,Math.Max(0,e.Y)));
         if(draft!=null){
             if(draft.IsMask)p=InArea(p);
@@ -254,6 +267,9 @@ partial class Editor:Form {
             }
             draft=null;
         }
+        if(!pressedTarget.IsEmpty&&Math.Abs(e.X-anchor.X)<=3&&Math.Abs(e.Y-anchor.Y)<=3)
+            area=pressedTarget;
+        pressedTarget=Rectangle.Empty;
         if(area.Width<3||area.Height<3)area=Rectangle.Empty;
         Invalidate();
         if(ocrFirst&&!area.IsEmpty){ocrFirst=false;ExtractText();return;}
@@ -261,6 +277,7 @@ partial class Editor:Form {
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
         if(picking)return PickerKey(key);
+        if((key==Keys.Tab||key==(Keys.Shift|Keys.Tab))&&CycleTarget(key!=Keys.Tab))return true;
         if(area.IsEmpty&&!Capture&&!dragging){
             if(key==(Keys.Control|Keys.O)||key==(Keys.Control|Keys.V)){
                 ImportFromEditor(null,key==(Keys.Control|Keys.V));return true;

@@ -40,7 +40,7 @@ class Tests {
         try{
             using(var b=new Bitmap(420,730,PixelFormat.Format32bppRgb))
             using(var join=new Stitcher()){
-                if(screen){TestPinClose();QuickShot.TestDesktop();LongShot.TestFloating();}if(screen)using(var tiny=QuickShot.Grab(new Rectangle(0,0,1,1))) Check(tiny.Width==1,"screen");Random rng=new Random(23);
+                if(screen){Editor.TestTargets();TestPinClose();QuickShot.TestDesktop();LongShot.TestFloating();}if(screen)using(var tiny=QuickShot.Grab(new Rectangle(0,0,1,1))) Check(tiny.Width==1,"screen");Random rng=new Random(23);
                 using(var g=Graphics.FromImage(b)){
                     for(int y=0;y<b.Height;y++)using(var pen=new Pen(Color.FromArgb(rng.Next(256),rng.Next(256),rng.Next(256))))g.DrawLine(pen,0,y,b.Width,y);
                 }
@@ -142,6 +142,67 @@ partial class Editor{
         using(var result=Result())if(result.GetPixel(230,220).R!=255||result.GetPixel(10,10).R!=0)
             throw new Exception("overlapping highlights");
         source.Dispose();tip.Dispose();
+    }
+    public static void TestTargets(){
+        var display=Screen.PrimaryScreen.Bounds;
+        var bounds=new Rectangle(display.X+40,display.Y+45,Math.Min(960,display.Width-80),Math.Min(540,display.Height-90));
+        using(var host=new Form{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=bounds,TopMost=true,ShowInTaskbar=false,BackColor=Color.WhiteSmoke})
+        using(var panel=new Panel{Bounds=new Rectangle(60,90,550,240),BackColor=Color.White})
+        using(var button=new Button{Text="选择图片",Bounds=new Rectangle(55,65,160,48),BackColor=Color.RoyalBlue,ForeColor=Color.White,FlatStyle=FlatStyle.Flat}){
+            host.Controls.Add(panel);panel.Controls.Add(button);host.Show();host.Refresh();
+            Application.DoEvents();System.Threading.Thread.Sleep(160);
+            var coord=button.PointToScreen(new Point(40,20));
+            var expected=button.RectangleToScreen(button.ClientRectangle);
+            var test=new WindowTargets(bounds);IntPtr root;
+            var hits=test.At(coord,out root);
+            if(root!=host.Handle||hits.Count<3||hits[0]!=expected||hits[1]!=panel.RectangleToScreen(panel.ClientRectangle)||hits[2]!=bounds)
+                throw new Exception("recognition "+hits.Count+" "+string.Join(",",hits));
+            using(var shot=QuickShot.Grab(bounds))
+            using(var editor=new Editor(shot,bounds,false)){
+                editor.EnableRecognition();
+                var handle=editor.Handle;
+                var p=editor.PointToClient(coord);
+                editor.TrackTarget(p);
+                var rect=editor.Candidate;
+                if(rect!=editor.ToLocal(expected))throw new Exception("hover "+rect);
+                if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1"){
+                    using(var canvas=new Bitmap(bounds.Width,bounds.Height))using(var g=Graphics.FromImage(canvas)){
+                        editor.OnPaint(new PaintEventArgs(g,editor.ClientRectangle));
+                        canvas.Save("bin/targets.png",ImageFormat.Png);
+                    }
+                }
+                editor.CycleTarget(false);
+                editor.TrackTarget(new Point(p.X+2,p.Y+1));
+                if(editor.Candidate!=editor.ToLocal(hits[1]))throw new Exception("panel target");
+                editor.CycleTarget(false);
+                if(editor.Candidate!=editor.ClientRectangle)throw new Exception("window target");
+                editor.CycleTarget(false);
+                editor.TestGesture(p.X,p.Y,p.X+1,p.Y);
+                if(editor.area!=rect)throw new Exception("click recognition "+editor.area);
+                editor.area=Rectangle.Empty;
+                editor.TestGesture(p.X,p.Y,p.X+99,p.Y+75);
+                if(editor.area!=new Rectangle(p.X,p.Y,99,75))throw new Exception("free draw "+editor.area);
+                editor.area=Rectangle.Empty;editor.manual=true;
+                editor.TestGesture(p.X,p.Y,p.X,p.Y);
+                if(editor.area!=Rectangle.Empty)throw new Exception("bypass recognition");
+                editor.tip.Dispose();
+            }
+        }
+        var control=new System.Windows.Controls.Button{Width=120,Height=50,Content="QuickShot"};
+        var window=new System.Windows.Window{WindowStyle=System.Windows.WindowStyle.None,Width=500,Height=300,
+            ShowInTaskbar=false,Topmost=true,Content=control,WindowStartupLocation=System.Windows.WindowStartupLocation.CenterScreen};
+        try{
+            window.Show();window.UpdateLayout();Application.DoEvents();
+            var root=new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            var start=control.PointToScreen(new System.Windows.Point(0,0));
+            var end=control.PointToScreen(new System.Windows.Point(control.ActualWidth,control.ActualHeight));
+            var expected=Rectangle.FromLTRB((int)Math.Round(start.X),(int)Math.Round(start.Y),(int)Math.Round(end.X),(int)Math.Round(end.Y));
+            var coord=new Point(expected.X+20,expected.Y+20);
+            var query=System.Threading.Tasks.Task.Run(()=>WindowTargets.ControlsAt(root,display,coord));
+            var wait=System.Diagnostics.Stopwatch.StartNew();
+            while(!query.IsCompleted&&wait.ElapsedMilliseconds<3000){Application.DoEvents();System.Threading.Thread.Sleep(5);}
+            if(!query.IsCompleted||!query.Result.Contains(expected))throw new Exception("control geometry provider "+expected+" "+(query.IsCompleted?string.Join(",",query.Result):"timeout"));
+        }finally{window.Close();}
     }
     public static void TestPictureTools(){
         var bounds=new Rectangle(0,0,1100,640);
