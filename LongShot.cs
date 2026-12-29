@@ -90,11 +90,18 @@ class Stitcher:IDisposable {
     bool ambiguousText;
     public int height,width;
     public int count{get{return pieces.Count;}}
-    static int[] Read(Bitmap b){
-        int[] data=new int[columns*b.Height];
+    int[] scratch,line;
+    static bool SameRows(int[] a,int[] b){
+        if(a==null||a.Length!=b.Length)return false;
+        for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return false;
+        return true;
+    }
+    int[] Read(Bitmap b){
+        if(scratch==null||scratch.Length!=columns*b.Height)scratch=new int[columns*b.Height];
+        if(line==null||line.Length!=b.Width)line=new int[b.Width];
+        var data=scratch;
         var bits=b.LockBits(new Rectangle(Point.Empty,b.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
         try{
-            int[] line=new int[b.Width];
             for(int y=0;y<b.Height;y++){
                 Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),line,0,line.Length);
                 for(int x=0;x<columns;x++){
@@ -312,9 +319,9 @@ class Stitcher:IDisposable {
     public int Add(Bitmap b){
         if(last!=null&&(b.Width!=width||b.Height!=ViewHeight))return -1;
         var rows=Read(b);
-        if(rejected!=null&&System.Linq.Enumerable.SequenceEqual(rejected,rows))return -1;
+        if(SameRows(rejected,rows))return -1;
         int origin=ViewY;
-        if(last!=null&&System.Linq.Enumerable.SequenceEqual(last,rows))return 0;
+        if(SameRows(last,rows))return 0;
         bool repeated=last!=null&&RepeatedStep(rows,b.Height);
         int delta=last==null?0:repeated?previousStep:Offset(last,rows,b.Height);
         // After a fast reversal compare both document ends as well. A small
@@ -332,7 +339,7 @@ class Stitcher:IDisposable {
             }
             seamBias=bias;
         }
-        if(delta==int.MinValue){rejected=rows;return -1;}
+        if(delta==int.MinValue){scratch=rejected;rejected=rows;return -1;}
         rejected=null;
         if(last!=null&&delta==0&&origin==ViewY)return 0;
         int next=origin+delta;
@@ -345,6 +352,8 @@ class Stitcher:IDisposable {
         if(after>0)Extend(b,after,false);
         if(last==null||before>0)firstView=rows;
         if(last==null||after>0)endView=rows;
+        // Never overwrite an anchor or the baseline used to detect fixed sidebars.
+        scratch=last!=firstView&&last!=endView&&last!=baseline?last:null;
         last=rows;ViewY=next+before;ViewHeight=b.Height;height+=extra;width=b.Width;
         return extra;
     }

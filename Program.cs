@@ -8,25 +8,45 @@ using Microsoft.Win32;
 using W=System.Windows;
 using C=System.Windows.Controls;
 
-class QuickShot:Form {
+partial class QuickShot:Form {
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mod,uint key);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
     static string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuickShot","settings.txt");
     const string run=@"Software\Microsoft\Windows\CurrentVersion\Run";
-    string[] keys={"Alt+A","Alt+S","Alt+P","Alt+D","Ctrl+Alt+C","Ctrl+Alt+I"};
+    static readonly string[] defaultKeys={"Alt+A","Alt+S","Alt+P","Alt+D","Ctrl+Alt+C","Ctrl+Alt+I"};
+    string[] keys=(string[])defaultKeys.Clone();
     string[] actions={"区域截图","滚动截图","固定剪贴板图片","提取文字","屏幕取色","导入图片编辑"};
     static bool jpg,copy=true,quiet=true,smart=true;
     internal static int CaptureZoom=12;
     static readonly int[] zoomValues={0,8,12,16};
     NotifyIcon tray=new NotifyIcon();
     W.Window settings;
-    public static bool busy;
+    static bool capturing;
+    public static bool busy {
+        get{return capturing;}
+        set{
+            if(capturing==value)return;
+            capturing=value;
+            if(main==null||main.recording||main.IsDisposed)return;
+            // Single keys must stay available for editing and OCR text input.
+            if(value){
+                for(int i=0;i<main.keys.Length;i++){
+                    Shortcut key;
+                    if(Shortcut.Parse(main.keys[i],out key)&&key.Mods==0)UnregisterHotKey(main.Handle,100+i);
+                }
+            }else main.ResumeKeys(true);
+        }
+    }
     static QuickShot main;
     static System.Threading.Mutex mutex;
     [STAThread] static int Main(string[] args){
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length>0 && args[0]=="--test") return Tests.Run(args.Length>1 && args[1]=="--screen");
+        if(args.Length>0&&args[0]=="--hotkey-test"){
+            try{TestDesktop();return 0;}
+            catch(Exception ex){File.WriteAllText("test-error.log",ex.ToString());return 1;}
+        }
         if(args.Length>0 && args[0]=="--scroll-test"){
             try{LongShot.TestBurst();LongShot.TestFullScroll();return 0;}
             catch(Exception e){File.WriteAllText("test-error.log",e.ToString());return 1;}
@@ -87,15 +107,10 @@ class QuickShot:Form {
     }
     string Bind(){
         var menu=new ContextMenuStrip();
-        string failed="";
-        for(int i=0;i<keys.Length;i++)UnregisterHotKey(Handle,100+i);
+        ReleaseKeys();
+        string failed=RegisterKeys(false);
         for(int i=0;i<keys.Length;i++){
             int index=i;
-            try{
-                Keys k=(Keys)new KeysConverter().ConvertFromString(keys[i]);
-                uint mod=(uint)(((k&Keys.Alt)!=0?1:0)|((k&Keys.Control)!=0?2:0)|((k&Keys.Shift)!=0?4:0));
-                if(mod==0||(k&Keys.KeyCode)==0||!RegisterHotKey(Handle,100+i,mod|0x4000,(uint)(k&Keys.KeyCode)))throw new Exception();
-            }catch{failed+=actions[i]+" "+keys[i]+" 不可用\n";}
             menu.Items.Add(actions[i]+"     "+keys[i],null,(s,e)=>Start(index));
         }
         menu.Items.Add(new ToolStripSeparator());
@@ -106,7 +121,10 @@ class QuickShot:Form {
         return failed;
     }
     protected override void WndProc(ref Message m){
-        if(m.Msg==0x312)Start(m.WParam.ToInt32()-100);
+        if(m.Msg==0x312&&!recording){
+            int index=m.WParam.ToInt32()-100;
+            if(index>=0&&index<keys.Length)Start(index);
+        }
         base.WndProc(ref m);
     }
     public static void ColorCopied(string value){
@@ -151,8 +169,11 @@ class QuickShot:Form {
         using(var host=new QuickShot()){
             if(!RegisterHotKey(host.Handle,398,0x4007,0x86))throw new Exception("hotkey test");
             UnregisterHotKey(host.Handle,398);
-            host.tray.Dispose();
-            host.Options(true);
+            host.keys=new[]{"F23","Ctrl+Shift+F24"};
+            try{
+                if(host.RegisterKeys(false)!="")throw new Exception("test key registration");
+                host.Options(true);
+            }finally{host.ReleaseKeys();host.tray.Dispose();}
         }
     }
     void Options(bool testing=false){
@@ -173,10 +194,7 @@ class QuickShot:Form {
         Row(panel,"默认保存格式",format);
         var lens=new C.ComboBox{ItemsSource=new[]{"关闭","8×","12×","16×"},SelectedIndex=Array.IndexOf(zoomValues,CaptureZoom)};
         Row(panel,"截图放大镜",lens);
-        panel.Children.Add(new C.TextBlock{Text="全局快捷键",FontWeight=W.FontWeights.Bold,Margin=new W.Thickness(0,18,0,4)});
-        C.TextBox[] edits=new C.TextBox[keys.Length];
-        for(int i=0;i<keys.Length;i++){edits[i]=new C.TextBox{Text=keys[i]};Row(panel,actions[i],edits[i]);}
-        panel.Children.Add(new C.TextBlock{Text="输入组合键名称，例如 Ctrl+Shift+A",Foreground=W.Media.Brushes.SlateGray,FontSize=12});
+        var recorder=new Recorder(this,window,panel);
         var drop=new C.Button{Content="选择图片或将图片拖到此处编辑",Height=38,Margin=new W.Thickness(0,14,0,0),AllowDrop=true};
         drop.Click+=(s,e)=>OpenPicture(null);
         drop.DragOver+=(s,e)=>{e.Effects=e.Data.GetDataPresent(W.DataFormats.FileDrop)?W.DragDropEffects.Copy:W.DragDropEffects.None;e.Handled=true;};
@@ -187,19 +205,36 @@ class QuickShot:Form {
         panel.Children.Add(drop);
         var ok=new C.Button{Content="保存设置",Background=W.Media.Brushes.RoyalBlue,Foreground=W.Media.Brushes.White,BorderThickness=new W.Thickness(0),Height=40,Margin=new W.Thickness(0,20,0,0)};
         ok.Click+=(s,e)=>{
+            var next=recorder.Values();
+            string invalid=Shortcut.Validate(next,actions);
+            if(invalid!=""){W.MessageBox.Show(window,invalid);return;}
             var old=keys;
-            keys=Array.ConvertAll(edits,t=>t.Text.Trim());
+            keys=next;
             string fail=Bind();
             if(fail!=""){keys=old;Bind();W.MessageBox.Show(fail+"请修改后重试。");return;}
+            int oldZoom=CaptureZoom;
+            bool oldSmart=smart,oldQuiet=quiet,oldJpg=jpg,oldCopy=copy;
             CaptureZoom=zoomValues[lens.SelectedIndex];
             smart=recognize.IsChecked==true;
             quiet=background.IsChecked==true;jpg=format.SelectedIndex==1;copy=clip.IsChecked==true;
-            try{Persist(auto.IsChecked==true);window.Close();}catch(Exception ex){Error(ex);}
+            try{Persist(auto.IsChecked==true);window.Close();}
+            catch(Exception ex){
+                keys=old;CaptureZoom=oldZoom;smart=oldSmart;quiet=oldQuiet;jpg=oldJpg;copy=oldCopy;
+                Bind();Error(ex);
+            }
         };
         panel.Children.Add(ok);
         window.Closed+=(s,e)=>settings=null;if(testing){
             window.Opacity=0;window.ShowInTaskbar=false;window.ShowActivated=false;
-            window.ContentRendered+=(s,e)=>window.Close();
+            Exception error=null;
+            window.ContentRendered+=(s,e)=>{
+                try{recorder.Test(window);}
+                catch(Exception ex){error=ex;}
+                finally{window.Close();}
+            };
+            window.ShowDialog();
+            if(error!=null)throw error;
+            return;
         }
         window.ShowDialog();
     }

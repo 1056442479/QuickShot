@@ -3,12 +3,41 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
+using System.Collections.Generic;
+
+// Scoped to one editor's immutable source. Use source coordinates so panning
+// a long image reuses samples, while moving a mask samples the new location.
+sealed class MaskCache {
+    const int maxPixels=1024*1024;
+    readonly Dictionary<Rectangle,Bitmap> images=new Dictionary<Rectangle,Bitmap>();
+    int pixels;
+    public Bitmap Find(Rectangle source,int width,int height){
+        Bitmap image;
+        return images.TryGetValue(source,out image)&&image.Width==width&&image.Height==height?image:null;
+    }
+    public bool Store(Rectangle source,Bitmap image){
+        int count=image.Width*image.Height;
+        if(count>maxPixels)return false;
+        Bitmap previous;
+        if(images.TryGetValue(source,out previous)){
+            pixels-=previous.Width*previous.Height;
+            previous.Dispose();images.Remove(source);
+        }
+        if(images.Count>=128||pixels+count>maxPixels)Clear();
+        images.Add(source,image);pixels+=count;
+        return true;
+    }
+    public void Clear(){
+        foreach(var image in images.Values)image.Dispose();
+        images.Clear();pixels=0;
+    }
+}
 
 partial class Mark {
     public bool blur;
     public bool IsMask {get{return tool==5||tool==6;}}
     public Mark removed;
-    public void DrawMask(Graphics g,Bitmap source,Point origin=default(Point)){
+    public void DrawMask(Graphics g,Bitmap source,Point origin=default(Point),MaskCache cache=null){
         var r=Bounds;
         int d=Math.Max(2,width);
         using(var shape=new GraphicsPath()){
@@ -26,29 +55,40 @@ partial class Mark {
                 r.Inflate(1,1);
             }
             r.Intersect(new Rectangle(origin,source.Size));
-            if(r.Width<1||r.Height<1)return;
+            if(r.Width<1||r.Height<1||cache!=null&&!g.IsVisible(r))return;
             int step=blur?d*2:d;
             int w=Math.Max(1,(r.Width+step-1)/step),h=Math.Max(1,(r.Height+step-1)/step);
-            using(var reduced=new Bitmap(w,h,PixelFormat.Format32bppRgb))
+            var sample=r;sample.Offset(-origin.X,-origin.Y);
+            var reduced=cache==null?null:cache.Find(sample,w,h);
+            bool owned=reduced==null;
             using(var wrap=new ImageAttributes()){
                 wrap.SetWrapMode(WrapMode.TileFlipXY);
-                using(var down=Graphics.FromImage(reduced)){
-                    down.InterpolationMode=InterpolationMode.HighQualityBicubic;
-                    down.PixelOffsetMode=PixelOffsetMode.Half;
-                    down.DrawImage(source,new Rectangle(0,0,w,h),r.X-origin.X,r.Y-origin.Y,r.Width,r.Height,GraphicsUnit.Pixel,wrap);
-                }
                 var state=g.Save();
-                if(tool==6)g.SetClip(shape,CombineMode.Intersect);
-                g.InterpolationMode=blur?InterpolationMode.HighQualityBilinear:InterpolationMode.NearestNeighbor;
-                g.PixelOffsetMode=PixelOffsetMode.Half;
-                g.DrawImage(reduced,r,0,0,w,h,GraphicsUnit.Pixel,wrap);
-                g.Restore(state);
+                try{
+                    if(owned){
+                        reduced=new Bitmap(w,h,PixelFormat.Format32bppRgb);
+                        using(var down=Graphics.FromImage(reduced)){
+                            down.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                            down.PixelOffsetMode=PixelOffsetMode.Half;
+                            down.DrawImage(source,new Rectangle(0,0,w,h),sample.X,sample.Y,r.Width,r.Height,GraphicsUnit.Pixel,wrap);
+                        }
+                        if(cache!=null&&cache.Store(sample,reduced))owned=false;
+                    }
+                    if(tool==6)g.SetClip(shape,CombineMode.Intersect);
+                    g.InterpolationMode=blur?InterpolationMode.HighQualityBilinear:InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode=PixelOffsetMode.Half;
+                    g.DrawImage(reduced,r,0,0,w,h,GraphicsUnit.Pixel,wrap);
+                }finally{
+                    g.Restore(state);
+                    if(owned&&reduced!=null)reduced.Dispose();
+                }
             }
         }
     }
 }
 
 partial class Editor {
+    readonly MaskCache maskCache=new MaskCache();
     const int ClearMasks=9;
     Mark activeMask;
     bool soft,maskSlide,adjustMask;

@@ -28,11 +28,15 @@ partial class Editor:Form {
         KeyUp+=(s,e)=>{if(e.KeyCode==Keys.ShiftKey&&manual){manual=false;Invalidate();}};
         Shown+=(s,e)=>{Bounds=screen;pointer=PointToClient(Cursor.Position);Activate();Focus();};
         FormClosed+=(s,e)=>{source.Dispose();tip.Dispose();QuickShot.busy=false;};
+        Disposed+=(s,e)=>maskCache.Clear();
     }
     protected override void OnPaint(PaintEventArgs e){
         Graphics g=e.Graphics;
         if(longEdit){g.Clear(Color.FromArgb(55,61,73));if(imported)DrawImport(g);else g.DrawImageUnscaled(source,area.Location);}
-        else g.DrawImageUnscaled(source,0,0);
+        else{
+            var part=Rectangle.Intersect(e.ClipRectangle,new Rectangle(Point.Empty,source.Size));
+            if(part.Width>0&&part.Height>0)g.DrawImage(source,part,part,GraphicsUnit.Pixel);
+        }
         if(picking){PaintPicker(g);return;}
         g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         var state=g.Save();
@@ -51,26 +55,29 @@ partial class Editor:Form {
             return;
         }
         if(shadow)FrameStyle.Shadow(g,area,Radius);
-        state=g.Save();using(var path=Mark.Round(area,Radius*2))g.SetClip(path);
-        PaintMarks(g);DrawSelection(g);g.Restore(state);DrawMaskBox(g);
+        state=g.Save();using(var path=Mark.Round(area,Radius*2))g.SetClip(path,CombineMode.Intersect);
+        if(e.ClipRectangle.IntersectsWith(area)){PaintMarks(g,true);DrawSelection(g);}
+        g.Restore(state);DrawMaskBox(g);
         using(var p=new Pen(blue,2))using(var path=Mark.Round(area,Radius*2))g.DrawPath(p,path);
         if(!longEdit)foreach(Point q in Handles())DrawGrip(g,q,false);
         if(DrawingCrop)Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
         else {Toolbar(g);FramePanel(g);if(imported)ImportHint(g);}
         PaintLens(g);
     }
-    void PaintMarks(Graphics g){
+    void PaintMarks(Graphics g,bool preview=false){
         int start=MaskStart;
         for(int i=0;i<marks.Count;i++){
             var m=marks[i];
             if(m.tool==PrivacyTool||m.IsHighlight||m.tool==HighlightShade||m.deleted||m.shapeTarget!=null||m==writing||m.tool==WaterTool||m.tool==ClearMasks)continue;
-            if(m.IsMask&&(i<start||Removed(m)))continue;
-            if(longEdit&&m.IsMask)m.DrawMask(g,source,area.Location);else m.Draw(g,source);
+            if(m.IsMask){
+                if(i<start||(preview&&m.tool==5&&!g.IsVisible(m.Bounds))||Removed(m))continue;
+                m.DrawMask(g,source,longEdit?area.Location:Point.Empty,preview&&m!=activeMask?maskCache:null);
+            }else m.Draw(g,source);
         }
         if(draft!=null&&!draft.IsHighlight){if(longEdit&&draft.IsMask)draft.DrawMask(g,source,area.Location);else draft.Draw(g,source);}
         PaintHighlights(g);
         var stamp=Watermark;
-        if(waterInput!=null)Stamp(g,area,waterInput.Text.Trim(),waterColor);
+        if(waterInput!=null)Stamp(g,area,(waterPreview??waterInput.Text).Trim(),waterColor);
         else if(stamp!=null)Stamp(g,area,stamp.text,stamp.color);
         PaintPrivacy(g,start);
     }
@@ -193,7 +200,7 @@ partial class Editor:Form {
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
         if(movingBar){MoveBar(e.Location);return;}
-        if(picking){sample=e.Location;Invalidate();return;}
+        if(picking){MoveSample(e.Location);return;}
         FollowPointer(e.Location);
         if(shadeSliding){SlideShade(e.X);return;}
         if(styleSliding){SlideWidth(e.X);return;}
@@ -205,16 +212,17 @@ partial class Editor:Form {
         if(pendingSelection&&e.Button==MouseButtons.Left){
             if(Math.Abs(e.X-anchor.X)<4||Math.Abs(e.Y-anchor.Y)<4)return;
             pendingSelection=false;
-            dragging=true;tool=-1;marks.Clear();redo.Clear();
+            dragging=true;tool=-1;marks.Clear();redo.Clear();maskCache.Clear();
         }
         if(!dragging||e.Button!=MouseButtons.Left){
             int hit=Hit(e.Location);
             var next=PointerAt(e.Location,hit);
             if(Cursor!=next)Cursor=next;
             if(hit!=hover){
+                InvalidateButton(hover);
                 hover=hit;
                 tip.SetToolTip(this,hit==GripHit?"拖动工具栏 · 双击恢复自动位置":hit>=0&&hit<names.Length?names[hit]:"");
-                Invalidate();
+                InvalidateButton(hit);
             }
             if(area.IsEmpty){
                 TrackTarget(e.Location);
@@ -251,7 +259,7 @@ partial class Editor:Form {
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
         if(movingBar&&e.Button==MouseButtons.Left){
-            MoveBar(e.Location);movingBar=false;Capture=false;
+            MoveBar(e.Location);EndBarMove();Capture=false;
             hover=Hit(e.Location);Cursor=PointerAt(e.Location,hover);
             if(hover!=GripHit)tip.SetToolTip(this,"");
             Invalidate();return;

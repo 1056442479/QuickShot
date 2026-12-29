@@ -75,6 +75,6 @@ partial class Editor {
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
         base.OnMouseCaptureChanged(e);
-        if(!Capture){movingBar=false;EndWidth();FinishShape();adjustMask=maskSlide=false;sizingText=false;slidingCorner=false;}
+        if(!Capture){if(movingBar)EndBarMove();EndWidth();FinishShape();adjustMask=maskSlide=false;sizingText=false;slidingCorner=false;}
     }
 }

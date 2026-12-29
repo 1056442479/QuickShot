@@ -32,10 +32,17 @@ partial class Editor {
             var p=sample;
             p.Offset(key==Keys.Left?-1:key==Keys.Right?1:0,key==Keys.Up?-1:key==Keys.Down?1:0);
             if(new Rectangle(Point.Empty,source.Size).Contains(p)){
-                Cursor.Position=PointToScreen(p);sample=PointToClient(Cursor.Position);Invalidate();
+                Cursor.Position=PointToScreen(p);MoveSample(PointToClient(Cursor.Position));
             }
         }
         return true;
+    }
+    void MoveSample(Point point){
+        if(sample==point)return;
+        var box=new Rectangle(-12,-12,258,256);
+        Invalidate(FloatingAt(sample,234,232).Pixels(box));
+        sample=point;
+        Invalidate(FloatingAt(point,234,232).Pixels(box));
     }
     void PaintPicker(Graphics g){
         var p=sample;

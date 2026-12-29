@@ -34,6 +34,32 @@ class OcrTests {
                     if(!live.CurrentText.Contains("56789"))throw new Exception("async OCR");
                 }
                 if(Paddle.Merge("中 文\r\n识 别")!="中文识别"||Paddle.Merge("Hello\r\nWorld")!="Hello World")return 3;
+                using(var tall=new Bitmap(850,2840)){
+                    using(var g=Graphics.FromImage(tall)){
+                        g.Clear(Color.White);
+                        for(int i=0;i<22;i++)g.DrawString("QuickShot  "+(10001+i),font,Brushes.Black,24,42+i*130);
+                    }
+                    using(var panel=new OcrPanel(new Bitmap(tall),new Rectangle(0,0,850,600),96))
+                    using(var timer=new System.Windows.Forms.Timer{Interval=30}){
+                        panel.Opacity=0;panel.TopMost=false;
+                        var clock=System.Diagnostics.Stopwatch.StartNew();
+                        long first=-1;
+                        int chunks=0;
+                        foreach(System.Windows.Forms.Control c in panel.Controls){
+                            var box=c as System.Windows.Forms.TextBox;
+                            if(box!=null)box.TextChanged+=(sender,args)=>{
+                                if(!box.ReadOnly||box.TextLength==0)return;
+                                chunks++;if(first<0)first=clock.ElapsedMilliseconds;
+                            };
+                        }
+                        timer.Tick+=(sender,args)=>{if(panel.CurrentText.Length>0||clock.ElapsedMilliseconds>30000)panel.Close();};
+                        timer.Start();panel.ShowDialog();timer.Stop();
+                        var output=panel.CurrentText;
+                        File.AppendAllText("ocr-test.log","\r\nfirst "+first+" ms, total "+clock.ElapsedMilliseconds+" ms, chunks "+chunks+"\r\n"+output);
+                        if(chunks<2||first<0||!output.Contains("10001")||!output.Contains("10022")||
+                            output.Split('\n').Length!=22)throw new Exception("streamed long capture: "+chunks+" chunks\r\n"+output);
+                    }
+                }
                 foreach(int width in new[]{1024,1366,1920,3840}){
                     var monitor=new Rectangle(-width,0,width,768);
                     foreach(int offset in new[]{0,width/2,width-200}){

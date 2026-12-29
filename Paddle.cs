@@ -80,39 +80,62 @@ static class Paddle {
         public string Text;
         public Word(Rectangle box,string text){Box=box;Text=text;}
     }
-    public static string Extract(Bitmap b,CancellationToken token){
-        var lines=new List<string>();
-        foreach(var row in ReadRows(b,token))
-            lines.Add(Clean(string.Join(" ",row.ConvertAll(w=>w.Text))));
-        return string.Join(Environment.NewLine,lines);
+    public static string Extract(Bitmap b,CancellationToken token,Action<string> emit=null){
+        var text=new StringBuilder();
+        ReadRows(b,token,(word,first)=>{
+            string chunk=word;
+            if(text.Length>0){
+                if(first)chunk=Environment.NewLine+word;
+                else chunk=Clean(text[text.Length-1]+" "+word).Substring(1);
+            }
+            text.Append(chunk);
+            if(emit!=null)emit(chunk);
+        });
+        return text.ToString();
     }
-    internal static List<List<Word>> ReadRows(Bitmap b,CancellationToken token){
+    internal static List<List<Word>> ReadRows(Bitmap b,CancellationToken token,Action<string,bool> emit=null){
         lock(gate){
             token.ThrowIfCancellationRequested();
             using(var ort=new Ort()){
-                var boxes=new List<Rectangle>();
-                // Tile large captures, keeping overlap so text on a seam survives.
-                for(int y=0;y<b.Height;y+=1280)for(int x=0;x<b.Width;x+=1792){
-                    token.ThrowIfCancellationRequested();
-                    var region=new Rectangle(x,y,Math.Min(2048,b.Width-x),Math.Min(1472,b.Height-y));
-                    foreach(var box in Detect(ort,b,region)){
-                        if(boxes.Exists(q=>{var overlap=Rectangle.Intersect(q,box);return overlap.Width*overlap.Height>.6*Math.Min(q.Width*q.Height,box.Width*box.Height);}))continue;
-                        boxes.Add(box);
-                    }
-                    if(region.Right==b.Width)break;
-                }
-                if(boxes.Count==0&&b.Height<=120&&b.Width>b.Height*2)boxes.Add(new Rectangle(Point.Empty,b.Size));
-                boxes.Sort((a,c)=>(a.Top+a.Bottom).CompareTo(c.Top+c.Bottom));
                 var lines=new List<List<Word>>();
-                for(int i=0;i<boxes.Count;){
-                    var first=boxes[i++];var row=new List<Rectangle>{first};
-                    while(i<boxes.Count&&boxes[i].Top+boxes[i].Bottom-first.Top-first.Bottom<Math.Min(first.Height,boxes[i].Height)*.78)row.Add(boxes[i++]);
-                    row.Sort((a,c)=>a.Left.CompareTo(c.Left));var words=new List<Word>();
-                    foreach(var rect in row){
+                var pending=new List<Rectangle>();
+                var seen=new List<Rectangle>();
+                for(int y=0;y<b.Height;y+=1280){
+                    // A later band cannot overlap boxes that end above its top.
+                    seen.RemoveAll(q=>q.Bottom<=y);
+                    for(int x=0;x<b.Width;x+=1792){
                         token.ThrowIfCancellationRequested();
-                        string s=Read(ort,b,rect);if(s.Length>0)words.Add(new Word(rect,s));
+                        var region=new Rectangle(x,y,Math.Min(2048,b.Width-x),Math.Min(1472,b.Height-y));
+                        foreach(var box in Detect(ort,b,region)){
+                            if(seen.Exists(q=>{var overlap=Rectangle.Intersect(q,box);return overlap.Width*overlap.Height>.6*Math.Min(q.Width*q.Height,box.Width*box.Height);}))continue;
+                            seen.Add(box);pending.Add(box);
+                        }
+                        if(region.Right==b.Width)break;
                     }
-                    if(words.Count>0)lines.Add(words);
+                    if(pending.Count==0&&b.Height<=120&&b.Width>b.Height*2)pending.Add(new Rectangle(Point.Empty,b.Size));
+                    pending.Sort((a,c)=>(a.Top+a.Bottom).CompareTo(c.Top+c.Bottom));
+                    int i=0,next=y+1280;
+                    while(i<pending.Count){
+                        var first=pending[i];
+                        // Hold seam rows until no box in the next band can join them.
+                        if(next<b.Height&&first.Top+first.Bottom+first.Height*.78>=2*next)break;
+                        i++;
+                        var row=new List<Rectangle>{first};
+                        while(i<pending.Count&&pending[i].Top+pending[i].Bottom-first.Top-first.Bottom<Math.Min(first.Height,pending[i].Height)*.78)
+                            row.Add(pending[i++]);
+                        row.Sort((a,c)=>a.Left.CompareTo(c.Left));
+                        var words=new List<Word>();
+                        foreach(var rect in row){
+                            token.ThrowIfCancellationRequested();
+                            string s=Read(ort,b,rect);
+                            token.ThrowIfCancellationRequested();
+                            if(s.Length==0)continue;
+                            if(emit!=null)emit(s,words.Count==0);
+                            words.Add(new Word(rect,s));
+                        }
+                        if(words.Count>0&&emit==null)lines.Add(words);
+                    }
+                    pending.RemoveRange(0,i);
                 }
                 return lines;
             }

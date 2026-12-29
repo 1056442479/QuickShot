@@ -39,6 +39,14 @@ class Tests {
     }
     public static int Run(bool screen){
         try{
+            foreach(string name in new[]{"F8","PrintScreen","7","NumPad7","Ctrl+Shift+A","Alt+S","Ctrl+Alt+I","Win+Shift+F9","Oemplus","Enter"}){
+                Shortcut first,second;
+                Check(Shortcut.Parse(name,out first)&&Shortcut.Parse(first.ToString(),out second)&&
+                    first.Key==second.Key&&first.Mods==second.Mods,"shortcut "+name);
+            }
+            Shortcut invalid;
+            Check(!Shortcut.Parse("Ctrl",out invalid)&&!Shortcut.Parse("Shift+LShiftKey",out invalid),"modifier only");
+            Check(Shortcut.Validate(new[]{"Alt+Ctrl+C","Ctrl+Alt+C"},new[]{"a","b"})!="","equivalent shortcut");
             foreach(var display in Screen.AllScreens)
                 Editor.TestDisplay(display.Bounds);
             UiMap.TestScale=1; // Baseline pixel fixtures use a 96-DPI display.
@@ -83,6 +91,7 @@ class Tests {
                 Editor.TestPrecision();
                 Editor.TestPrivacy();
                 Editor.TestDeleteKeys();
+                Editor.TestMaskPreview();
                 Editor.TestPictureTools();
                 LongShot.TestDocument();
                 using(var scroll=new LongShot(new Rectangle(10,10,200,220))){scroll.Close();}
@@ -168,6 +177,39 @@ partial class Editor{
             editor.tip.Dispose();
         }
     }
+    public static void TestMaskPreview(){
+        using(var image=new Bitmap(400,240))
+        using(var frame=new Bitmap(400,240))
+        using(var editor=new Editor(image,new Rectangle(0,0,400,240),false))
+        using(var g=Graphics.FromImage(frame)){
+            using(var bg=Graphics.FromImage(image)){
+                bg.Clear(Color.Navy);bg.FillRectangle(Brushes.Gold,200,0,200,240);
+            }
+            editor.area=editor.ClientRectangle;
+            var mask=new Mark{tool=5,width=5,a=new Point(10,20),b=new Point(110,70)};
+            editor.Commit(mask);
+            editor.PaintMarks(g,true);
+            var first=editor.maskCache.Find(mask.Bounds,20,10);
+            editor.PaintMarks(g,true);
+            if(first==null||editor.maskCache.Find(mask.Bounds,20,10)!=first)throw new Exception("mask cache reuse");
+            mask.a.Offset(200,0);mask.b.Offset(200,0);
+            g.SetClip(new Rectangle(0,0,150,100));
+            editor.PaintMarks(g,true);
+            if(editor.maskCache.Find(mask.Bounds,20,10)!=null)throw new Exception("offscreen mask");
+            g.ResetClip();
+            editor.PaintMarks(g,true);
+            if(frame.GetPixel(240,40).R!=255)throw new Exception("stale mask location");
+            mask.blur=true;
+            editor.PaintMarks(g,true);
+            if(editor.maskCache.Find(mask.Bounds,10,5)==null)throw new Exception("stale mask strength");
+            editor.maskCache.Clear();
+            using(var result=editor.Result()){
+                if(result.GetPixel(240,40).R!=255||editor.maskCache.Find(mask.Bounds,10,5)!=null)
+                    throw new Exception("mask export depends on preview");
+            }
+            editor.tip.Dispose();
+        }
+    }
     public static void TestBarMove(){
         using(var image=new Bitmap(1100,640))
         using(var editor=new Editor(image,new Rectangle(0,0,1100,640),false)){
@@ -202,6 +244,36 @@ partial class Editor{
         Toolbar(null);
         if(bar.Bottom!=640||bar.Right!=1100||palette.Bottom>=bar.Top||!ClientRectangle.Contains(palette))
             throw new Exception("dock toolbar at corner");
+        OpenWater();
+        int relocations=0;
+        waterInput.LocationChanged+=(s,e)=>relocations++;
+        using(var frame=new Bitmap(1100,640))
+        using(var g=Graphics.FromImage(frame)){
+            foreach(var text in new[]{"","内部资料"}){
+                waterInput.Text=text;waterInput.Select(0,text.Length);
+                waterPalette=text.Length>0;Toolbar(null);
+                var start=waterInput.Bounds;
+                relocations=0;
+                OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,barGrip.X+10,barGrip.Y+10,0));
+                int yEnd=text.Length==0?135:610;
+                for(int i=0;i<120;i++){
+                    OnMouseMove(new MouseEventArgs(MouseButtons.Left,1,40+i,yEnd-i%25,0));
+                    if(i%20==0)OnPaint(new PaintEventArgs(g,ClientRectangle));
+                }
+                if(waterPreview!=text||waterInput.Bounds!=start||relocations!=0)
+                    throw new Exception("native watermark field moved during drag");
+                OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,159,yEnd,0));
+                if(relocations!=1||waterPreview!=null||!palette.Contains(waterInput.Bounds)||
+                    waterInput.Text!=text||waterInput.SelectionLength!=text.Length||waterPalette!=(text.Length>0))
+                    throw new Exception("watermark field restore "+relocations);
+            }
+        }
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,barGrip.X+10,barGrip.Y+10,0));
+        OnMouseMove(new MouseEventArgs(MouseButtons.Left,1,40,125,0));
+        Capture=false;
+        if(movingBar||waterPreview!=null||!palette.Contains(waterInput.Bounds))throw new Exception("drag interrupted");
+        CloseWater(false);
+        if(Watermark.text!="内部资料")throw new Exception("watermark after moving toolbar");
     }
     public static void TestDpi(){
         using(var source=new Bitmap(1100,640))

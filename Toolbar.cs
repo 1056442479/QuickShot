@@ -30,21 +30,36 @@ partial class Editor{
     void MoveBar(Point p){
         if(!movedBar&&Math.Abs(p.X-gripStart.X)<3&&Math.Abs(p.Y-gripStart.Y)<3)return;
         if(movedBar&&barPointer==p)return;
+        if(!movedBar)PreviewWaterField();
         movedBar=true;barOffset=grabOffset;
+        var oldFrame=frameBar;
+        float oldScale=frameScale;
         RefreshBarRegion();
         barPointer=p;
         Toolbar(null);FramePanel(null);
         RefreshBarRegion();
+        if(oldFrame!=frameBar){
+            int pad=(int)Math.Ceiling(Math.Max(oldScale,frameScale)*12);
+            if(!oldFrame.IsEmpty)Invalidate(Rectangle.Inflate(oldFrame,pad,pad));
+            if(!frameBar.IsEmpty)Invalidate(Rectangle.Inflate(frameBar,pad,pad));
+        }
+    }
+    void EndBarMove(){
+        movingBar=false;
+        RestoreWaterField();
     }
     void RefreshBarRegion(){
         int pad=toolsMap.Px(12);
         Invalidate(Rectangle.Inflate(bar,pad,pad));
         if(!palette.IsEmpty)Invalidate(Rectangle.Inflate(palette,pad,pad));
-        if(!frameBar.IsEmpty){
-            int framePad=(int)Math.Ceiling(frameScale*12);
-            Invalidate(Rectangle.Inflate(frameBar,framePad,framePad));
-        }
         if(imported)Invalidate(ViewMap().Pixels(new Rectangle(ViewMap().Logical.Width-420,0,420,54)));
+    }
+    void InvalidateButton(int id){
+        Rectangle r;
+        if(id==GripHit)r=barGrip;
+        else if(!buttons.TryGetValue(id,out r))return;
+        int pad=toolsMap.Px(4);
+        Invalidate(Rectangle.Inflate(r,pad,pad));
     }
     int Hit(Point p){
         if(area.IsEmpty||dragging)return -1;

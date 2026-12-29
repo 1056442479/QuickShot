@@ -11,7 +11,10 @@ sealed class OcrPanel:Form {
     static readonly Color blue=Color.FromArgb(21,122,255),ink=Color.FromArgb(31,40,54);
     TextBox box=new TextBox{Multiline=true,AcceptsReturn=true,MaxLength=0};
     Label status=new Label();
-    Button keep,merge,save,part,all;
+    Button keep,merge,save,part,all,stop;
+    int characters;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr handle,int message,IntPtr wParam,IntPtr lParam);
     Bitmap image;
     CancellationTokenSource cancel=new CancellationTokenSource();
     string lines="",joined="";
@@ -45,6 +48,11 @@ sealed class OcrPanel:Form {
         keep=Btn("保留换行",18,56,90,32,(s,e)=>Switch(false));
         merge=Btn("合并换行",112,56,90,32,(s,e)=>Switch(true));
         save=Btn("导出 TXT",288,56,94,32,(s,e)=>SaveText());
+        stop=Btn("停止识别",288,56,94,32,(s,e)=>{
+            cancel.Cancel();FinishStream(box.Text);
+            status.Text=box.TextLength==0?"已停止识别":"已停止，保留已识别内容，可编辑或复制";
+        });
+        save.Visible=false;
         box.Bounds=new Rectangle(D(21),D(112),D(358),D(h-221));
         box.BorderStyle=BorderStyle.None;box.Font=Face(16);box.ForeColor=ink;box.BackColor=Color.White;
         box.HideSelection=false;box.ScrollBars=ScrollBars.Vertical;box.WordWrap=true;
@@ -56,14 +64,14 @@ sealed class OcrPanel:Form {
         Controls.Add(box);
         status.Bounds=new Rectangle(D(20),D(h-100),D(360),D(28));status.ForeColor=Color.SlateGray;status.Font=Face(13);Controls.Add(status);
         part=Btn("复制选中",18,h-58,132,40,(s,e)=>CopyText(box.SelectedText));
-        all=Btn("复制全部",160,h-58,222,40,(s,e)=>CopyText(box.Text));
+        all=Btn("复制已识别",160,h-58,222,40,(s,e)=>CopyText(box.Text));
         all.BackColor=blue;all.ForeColor=Color.White;all.FlatAppearance.MouseOverBackColor=Color.RoyalBlue;
         part.Enabled=all.Enabled=save.Enabled=keep.Enabled=merge.Enabled=false;
         status.Text="正在本机识别…";box.ReadOnly=true;
         MouseDown+=(s,e)=>drag=e.Location;
         MouseMove+=(s,e)=>{if(e.Button==MouseButtons.Left&&drag.Y<D(50)){Left+=e.X-drag.X;Top+=e.Y-drag.Y;}};
         KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;Close();}else if(e.Control&&e.KeyCode==Keys.S){e.SuppressKeyPress=true;if(save.Enabled)SaveText();}};
-        Shown+=(s,e)=>{if(image!=null)Recognize();};
+        Shown+=(s,e)=>{if(image!=null){box.Focus();Recognize();}};
         FormClosed+=(s,e)=>cancel.Cancel();
     }
     protected override void OnPaint(PaintEventArgs e){
@@ -81,16 +89,49 @@ sealed class OcrPanel:Form {
     }
     async void Recognize(){
         var b=image;image=null;var token=cancel.Token;
+        IProgress<string> progress=new Progress<string>(chunk=>{
+            if(!token.IsCancellationRequested&&!IsDisposed&&box.ReadOnly)AppendChunk(chunk);
+        });
         try{
-            string text=await Task.Run(()=>{using(b)return Paddle.Extract(b,token);});
-            if(!token.IsCancellationRequested&&!IsDisposed)Display(text);
+            string text=await Task.Run(()=>{using(b)return Paddle.Extract(b,token,progress.Report);});
+            if(!token.IsCancellationRequested&&!IsDisposed)FinishStream(text);
         }catch(Exception ex){
-            if(!token.IsCancellationRequested&&!IsDisposed){box.Text="识别失败\r\n"+ex.Message;status.Text="请检查运行环境";all.Enabled=save.Enabled=false;}
+            if(token.IsCancellationRequested||IsDisposed)return;
+            if(box.TextLength>0){
+                FinishStream(box.Text);status.Text="识别中断，已保留部分结果";status.AccessibleDescription=ex.Message;
+            }else{
+                stop.Visible=false;box.Text="识别失败\r\n"+ex.Message;status.Text="请检查运行环境";all.Enabled=save.Enabled=false;
+            }
         }
     }
-    public void Display(string text){
+    void AppendChunk(string chunk){
+        int start=box.SelectionStart,length=box.SelectionLength;
+        bool follow=length==0&&start==box.TextLength&&!box.Capture&&
+            (start==0||box.GetPositionFromCharIndex(start-1).Y<box.ClientSize.Height);
+        int top=SendMessage(box.Handle,0xCE,IntPtr.Zero,IntPtr.Zero).ToInt32(); // EM_GETFIRSTVISIBLELINE
+        updating=true;
+        try{
+            box.AppendText(chunk);
+            if(follow)box.ScrollToCaret();
+            else{
+                box.Select(start,length);
+                int delta=top-SendMessage(box.Handle,0xCE,IntPtr.Zero,IntPtr.Zero).ToInt32();
+                if(delta!=0)SendMessage(box.Handle,0xB6,IntPtr.Zero,new IntPtr(delta)); // EM_LINESCROLL
+            }
+        }finally{updating=false;}
+        characters+=chunk.Replace("\r","").Replace("\n","").Length;
+        RefreshSelection();all.Enabled=true;
+        status.Text="已识别 "+characters+" 字，正在继续…  ·  可选中复制";
+    }
+    void FinishStream(string text){
+        stop.Visible=false;save.Visible=true;all.Text="复制全部";
         lines=text;joined=Paddle.Merge(lines);box.ReadOnly=false;keep.Enabled=merge.Enabled=true;
-        Switch(false);if(lines.Length==0)status.Text="未识别到文字，请重新框选清晰的文字区域";
+        if(box.Text!=WindowsLines(text))Switch(false);
+        else{
+            keep.BackColor=Color.White;keep.ForeColor=blue;
+            Count();
+        }
+        if(lines.Length==0)status.Text="未识别到文字，请重新框选清晰的文字区域";
     }
     void Switch(bool join){
         merged=join;updating=true;box.Text=WindowsLines(join?joined:lines);updating=false;
@@ -105,7 +146,13 @@ sealed class OcrPanel:Form {
     }
     static string WindowsLines(string s){return s.Replace("\r\n","\n").Replace("\n","\r\n");}
     public void SelfTest(string text){
-        Display(text);
+        AppendChunk("截图");
+        if(box.Text!="截图"||!all.Enabled||!box.ReadOnly)throw new Exception("partial result");
+        box.Select(0,2);AppendChunk("\r\n第二行");
+        if(!part.Enabled||box.SelectedText!="截图")throw new Exception("stream selection");
+        stop.PerformClick();
+        if(box.ReadOnly||!save.Enabled||box.Text!="截图\r\n第二行")throw new Exception("stop and keep");
+        FinishStream(text);
         box.Select(0,2);RefreshSelection();
         if(!part.Enabled||box.SelectedText!="截图")throw new Exception("selection");
         Switch(true);
@@ -114,7 +161,7 @@ sealed class OcrPanel:Form {
         if(WindowsLines(box.Text)!=text)throw new Exception("restore");
         box.AppendText(" 123");
         if(!joined.EndsWith("123"))throw new Exception("edit");
-        Display(text);
+        FinishStream(text);
         var path=Path.GetTempFileName();
         try{WriteText(path);if(File.ReadAllText(path)!=text)throw new Exception("txt");}
         finally{File.Delete(path);}
