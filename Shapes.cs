@@ -29,10 +29,7 @@ partial class Editor {
     bool ShapeSelected {get{return selected!=null&&selected.IsShape&&!selected.deleted;}}
     Point[] Grips(Mark m){return m.Segment?new[]{m.a,m.b}:Handles(m.Bounds);}
     void DrawShapeSelection(Graphics g){
-        foreach(var p in Grips(selected)){
-            g.FillEllipse(Brushes.White,p.X-5,p.Y-5,10,10);
-            g.DrawEllipse(Pens.DodgerBlue,p.X-5,p.Y-5,10,10);
-        }
+        foreach(var p in Grips(selected))DrawGrip(g,p,true);
     }
     static bool OnArrow(Mark m,Point p){
         if(m.tool==2&&m.solid)using(var path=m.ArrowPath())if(path.IsVisible(p))return true;
@@ -51,7 +48,7 @@ partial class Editor {
         if(ShapeSelected){
             int h=0;
             foreach(var q in Grips(selected)){
-                if(Math.Abs(q.X-p.X)<=6&&Math.Abs(q.Y-p.Y)<=6){target=selected;return h;}
+                if(NearGrip(q,p)){target=selected;return h;}
                 h++;
             }
         }
@@ -63,8 +60,8 @@ partial class Editor {
             if(m.Segment){
                 if(!OnArrow(m,p))continue;
                 target=m;
-                if(Math.Abs(m.a.X-p.X)<=6&&Math.Abs(m.a.Y-p.Y)<=6)return 0;
-                if(Math.Abs(m.b.X-p.X)<=6&&Math.Abs(m.b.Y-p.Y)<=6)return 1;
+                if(NearGrip(m.a,p))return 0;
+                if(NearGrip(m.b,p))return 1;
                 return 8;
             }
             int pad=5+m.width/2;

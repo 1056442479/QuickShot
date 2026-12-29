@@ -64,7 +64,7 @@ partial class Editor {
         Label(g,value.ToString(),new Rectangle(x+312,top,42,55),ink,14);
     }
     void SlideShade(int x){
-        liveShade=Math.Max(0,Math.Min(100,(int)Math.Round((x-buttons[92].Left-10)/1.2)));
+        liveShade=Math.Max(0,Math.Min(100,SliderX(92,x,10,100)));
         Invalidate();
     }
     void HighlightClick(int id,int x){

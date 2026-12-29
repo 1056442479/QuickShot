@@ -46,7 +46,13 @@ partial class Editor {
         var tray=new Rectangle(x,top+(above?-62:64),310,52);
         palette=waterPalette?Rectangle.Union(panel,tray):panel;
         buttons[60]=new Rectangle(x+246,top+10,50,34);
-        waterInput.Location=new Point(x+22,top+(54-waterInput.Height)/2);
+        var field=toolsMap.Pixels(new Rectangle(x+22,top,198,54));
+        int size=toolsMap.Px(14);
+        if(waterInput.Font.Size!=size){
+            var old=waterInput.Font;waterInput.Font=Mark.TextFont(size);old.Dispose();
+        }
+        waterInput.Width=field.Width;
+        waterInput.Location=new Point(field.Left,field.Top+(field.Height-waterInput.Height)/2);
         if(g!=null){
             PanelBox(g,panel);
             Box(g,new Rectangle(x+12,top+8,220,38),waterInput.BackColor,10);

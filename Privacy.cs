@@ -122,8 +122,7 @@ sealed class PrivacyDialog:Form {
     public PrivacyDialog(Bitmap bitmap,Rectangle area){
         image=bitmap;
         var screen=Screen.FromRectangle(area).WorkingArea;
-        using(var g=Graphics.FromHwnd(IntPtr.Zero))
-            scale=Math.Min(Math.Min(screen.Width/470f,screen.Height/600f),Math.Max(1,g.DpiX/96f));
+        scale=Math.Min(Math.Min(screen.Width/470f,screen.Height/600f),UiMap.ScaleAt(screen.Location));
         Text="QuickShot  ·  智能隐私打码";TopMost=true;ShowInTaskbar=false;
         FormBorderStyle=FormBorderStyle.FixedDialog;MinimizeBox=MaximizeBox=false;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;

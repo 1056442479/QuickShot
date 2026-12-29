@@ -8,26 +8,23 @@ partial class Editor {
     Point pointer;
     bool ShowLens {get{return zoom>0&&!longEdit&&!picking&&(area.IsEmpty||DrawingCrop||resize>=0);}}
 
-    static Rectangle LensBounds(Point p,Rectangle monitor){
-        const int w=224,h=198,gap=24;
+    static Rectangle LensBounds(Point p,Rectangle monitor,int w=224,int h=198){
+        const int gap=24;
         int x=p.X+gap,y=p.Y+gap;
         if(x+w>monitor.Right)x=p.X-gap-w;
         if(y+h>monitor.Bottom)y=p.Y-gap-h;
         return new Rectangle(Math.Max(monitor.Left,x),Math.Max(monitor.Top,y),w,h);
     }
     Rectangle LensAt(Point p){
-        var absolute=new Point(p.X+screen.X,p.Y+screen.Y);
-        var monitor=Screen.FromPoint(absolute).Bounds;
-        monitor.Offset(-screen.X,-screen.Y);
-        return LensBounds(p,monitor);
+        return FloatingAt(p,224,198).Pixels(new Rectangle(0,0,224,198));
+    }
+    void InvalidateLens(Point p){
+        var map=FloatingAt(p,224,198);
+        Invalidate(map.Pixels(new Rectangle(-12,-12,248,222)));
     }
     void FollowPointer(Point p){
         if(pointer==p)return;
-        if(ShowLens&&!dragging){
-            // Only repaint the old and new lens (including the panel shadow).
-            Invalidate(Rectangle.Inflate(LensAt(pointer),12,12));
-            Invalidate(Rectangle.Inflate(LensAt(p),12,12));
-        }
+        if(ShowLens&&!dragging){InvalidateLens(pointer);InvalidateLens(p);}
         pointer=p;
     }
     // Both capture and the standalone color picker sample the frozen source.
@@ -63,10 +60,14 @@ partial class Editor {
     }
     void PaintLens(Graphics g){
         if(!ShowLens||!new Rectangle(Point.Empty,source.Size).Contains(pointer))return;
-        var r=LensAt(pointer);
+        var map=FloatingAt(pointer,224,198);
+        var state=map.Begin(g);
+        var r=new Rectangle(0,0,224,198);
         int x=r.X,y=r.Y;
         PanelBox(g,r);
-        PixelGrid(g,pointer,new Rectangle(x+12,y+12,200,96),zoom);
+        g.Restore(state);
+        PixelGrid(g,pointer,map.Pixels(new Rectangle(12,12,200,96)),zoom);
+        state=map.Begin(g);
         var color=source.GetPixel(pointer.X,pointer.Y);
         Box(g,new Rectangle(x+12,y+118,32,32),Color.LightGray,8);
         Box(g,new Rectangle(x+13,y+119,30,30),color,7);
@@ -76,6 +77,7 @@ partial class Editor {
         Label(g,zoom+"×",new Rectangle(x+171,y+118,41,24),blue,14);
         Label(g,"X "+(pointer.X+screen.X)+"     Y "+(pointer.Y+screen.Y),new Rectangle(x,y+153,r.Width,21),ink,13);
         Label(g,"方向键微调    ± 倍率    M 隐藏",new Rectangle(x,y+174,r.Width,19),Color.SlateGray,12);
+        g.Restore(state);
     }
     bool PrecisionKey(Keys key){
         if(longEdit||input!=null||waterInput!=null||pendingSelection)return false;

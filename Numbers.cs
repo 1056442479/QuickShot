@@ -29,12 +29,16 @@ partial class Editor {
         selected.a=new Point(area.Width<2*r?area.Left+area.Width/2:Math.Max(area.Left+r,Math.Min(area.Right-r,p.X)),
                              area.Height<2*r?area.Top+area.Height/2:Math.Max(area.Top+r,Math.Min(area.Bottom-r,p.Y)));
     }
+    void RenumberAfter(Mark change){
+        if((change.shapeTarget??change).tool!=NumberTool)return;
+        int n=0;
+        foreach(var m in marks)
+            if(m.tool==NumberTool&&!m.deleted)m.text=(++n).ToString();
+    }
     void BeginNumber(Point p){
         selected=NumberAt(p);
         if(selected==null){
-            int n=1;
-            foreach(var m in marks)if(m.tool==NumberTool)n++;
-            selected=new Mark{tool=NumberTool,text=n.ToString(),width=1,color=numberColor,fontSize=numberSize};
+            selected=new Mark{tool=NumberTool,width=1,color=numberColor,fontSize=numberSize};
             PositionNumber(p);
             Commit(selected);
         }else{

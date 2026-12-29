@@ -11,9 +11,44 @@ partial class Editor{
     Dictionary<int,Rectangle> buttons=new Dictionary<int,Rectangle>();
     ToolTip tip=new ToolTip{InitialDelay=300,ReshowDelay=80};
     int hover=-1;
-    Rectangle bar,palette;
+    Rectangle bar,palette,barGrip;
+    const int GripHit=-3,GripWidth=30;
+    bool movingBar;
+    Point? barPointer;
+    Point barOffset,gripStart,grabOffset;
+    bool movedBar;
+    void BeginBarMove(MouseEventArgs e){
+        if(e.Clicks>=2){
+            barPointer=null;movingBar=false;Capture=false;
+            hover=-1;tip.SetToolTip(this,"");Cursor=Cursors.Default;
+            Invalidate();return;
+        }
+        gripStart=e.Location;movedBar=false;
+        grabOffset=new Point(toolsMap.X(e.X)-toolsMap.X(bar.X),toolsMap.Y(e.Y)-toolsMap.Y(bar.Y));
+        movingBar=true;Capture=true;Cursor=Cursors.SizeAll;
+    }
+    void MoveBar(Point p){
+        if(!movedBar&&Math.Abs(p.X-gripStart.X)<3&&Math.Abs(p.Y-gripStart.Y)<3)return;
+        if(movedBar&&barPointer==p)return;
+        movedBar=true;barOffset=grabOffset;
+        RefreshBarRegion();
+        barPointer=p;
+        Toolbar(null);FramePanel(null);
+        RefreshBarRegion();
+    }
+    void RefreshBarRegion(){
+        int pad=toolsMap.Px(12);
+        Invalidate(Rectangle.Inflate(bar,pad,pad));
+        if(!palette.IsEmpty)Invalidate(Rectangle.Inflate(palette,pad,pad));
+        if(!frameBar.IsEmpty){
+            int framePad=(int)Math.Ceiling(frameScale*12);
+            Invalidate(Rectangle.Inflate(frameBar,framePad,framePad));
+        }
+        if(imported)Invalidate(ViewMap().Pixels(new Rectangle(ViewMap().Logical.Width-420,0,420,54)));
+    }
     int Hit(Point p){
         if(area.IsEmpty||dragging)return -1;
+        if(barGrip.Contains(p))return GripHit;
         foreach(var kv in buttons)if(kv.Value.Contains(p))return kv.Key;
         return bar.Contains(p)||palette.Contains(p)?-2:-1;
     }
@@ -27,8 +62,11 @@ partial class Editor{
     }
     void Badge(Graphics g,string s,int x,int y){
         int w=s.Length>16?315:132;
-        var r=new Rectangle(Math.Max(0,Math.Min(Width-w,x)),Math.Max(0,Math.Min(Height-30,y)),w,27);
+        var map=MapAt(new Point(Math.Min(Width-1,x),Math.Min(Height-1,y)));
+        var state=map.Begin(g);
+        var r=new Rectangle(Math.Max(0,Math.Min(map.Logical.Width-w,map.X(x))),Math.Max(0,Math.Min(map.Logical.Height-30,map.Y(y))),w,27);
         Box(g,r,ink,11);Label(g,s,r,Color.White,14);
+        g.Restore(state);
     }
     void PanelBox(Graphics g,Rectangle r){
         for(int i=7;i>0;i--){var a=Rectangle.Inflate(r,i,i);a.Offset(0,3);Box(g,a,Color.FromArgb(7,5,15,30),22);}
@@ -63,24 +101,50 @@ partial class Editor{
     }
     void Toolbar(Graphics g){
         buttons.Clear();
-        bar=palette=Rectangle.Empty;
+        bar=palette=barGrip=Rectangle.Empty;
         if(area.IsEmpty)return;
-        Rectangle monitor=Screen.FromPoint(PointToScreen(new Point(area.Right-1,area.Bottom-1))).Bounds;
-        monitor.Offset(-screen.X,-screen.Y);
-        if(longEdit)monitor=ClientRectangle;
-        bool compact=monitor.Width<875;
-        int width=compact?(monitor.Width<840?770:840):875;
-        int x=Math.Max(monitor.Left,Math.Min(area.Right-width,monitor.Right-width));
-        int y=area.Bottom+13;
+        LayoutToolbar(g,longEdit?ViewMap():MapAt(barPointer??new Point(area.Right-1,area.Bottom-1)));
+    }
+    void LayoutToolbar(Graphics g,UiMap map){
+        toolsMap=map;
+        var state=map.Begin(g);
+        try{DrawToolbar(g,map.Logical);}
+        finally{if(g!=null)g.Restore(state);}
+        bar=map.Pixels(bar);palette=map.Pixels(palette);barGrip=map.Pixels(barGrip);
+        foreach(int id in new List<int>(buttons.Keys))buttons[id]=map.Pixels(buttons[id]);
+    }
+    void DrawToolbar(Graphics g,Rectangle monitor){
+        int available=monitor.Width-GripWidth;
+        bool compact=available<875;
+        int width=GripWidth+(compact?(available<840?(available<770?735:770):840):875);
+        int x=Math.Max(monitor.Left,Math.Min(toolsMap.X(area.Right)-width,monitor.Right-width));
+        int y=toolsMap.Y(area.Bottom)+13,topEdge=toolsMap.Y(area.Top);
         const int room=186; // Reserve both palette rows so switching tools never moves the bar.
-        bool above=y+room>monitor.Bottom&&area.Top-room-45>=monitor.Top;
-        if(above)y=area.Top-101;else y=Math.Min(y,monitor.Bottom-room);
-        if(longEdit){above=false;x=Math.Max(0,(Width-width+78)/2);y=Height-room;width-=78;}
-        bar=new Rectangle(x,y,width,52);if(g!=null)PanelBox(g,bar);int a=x+7,sel=x;
+        bool above=y+room>monitor.Bottom&&topEdge-room-45>=monitor.Top;
+        if(above)y=topEdge-101;else y=Math.Max(0,Math.Min(y,monitor.Bottom-room));
+        if(longEdit){above=false;width-=available<840?43:78;x=(monitor.Width-width)/2;y=monitor.Height-room;}
+        if(barPointer.HasValue){
+            var p=barPointer.Value;
+            x=Math.Max(0,Math.Min(toolsMap.X(p.X)-barOffset.X,monitor.Width-width));
+            y=Math.Max(0,Math.Min(toolsMap.Y(p.Y)-barOffset.Y,monitor.Height-52));
+            above=y+room>monitor.Height;
+        }
+        bar=new Rectangle(x,y,width,52);
+        barGrip=new Rectangle(x+3,y+4,GripWidth,44);
+        if(g!=null){
+            PanelBox(g,bar);
+            bool hot=hover==GripHit||movingBar;
+            if(hot)Box(g,Rectangle.Inflate(barGrip,-2,-3),Color.AliceBlue,12);
+            using(var dots=new SolidBrush(hot?blue:Color.FromArgb(133,145,166)))
+                for(int i=0;i<2;i++)for(int j=0;j<3;j++)
+                    g.FillEllipse(dots,x+13+i*7,y+17+j*7,4,4);
+            g.DrawLine(Pens.Gainsboro,x+34,y+14,x+34,y+38);
+        }
+        int a=x+7+GripWidth,sel=x;
         foreach(int i in new[]{0,2,3,4,14,5,HighlightTool,13,6,7,8,9,18,10,11,12}){
             if(longEdit&&i==9)continue;
             if(i==6||i==8||i==11){if(g!=null)g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}
-            var r=new Rectangle(a,y+7,i==12||(i==8||i==9)&&monitor.Width>=840||i==18&&!compact?77:42,38);
+            var r=new Rectangle(a,y+7,i==12&&available>=770||(i==8||i==9)&&available>=840||i==18&&!compact?77:42,38);
             buttons[i]=r;
             bool active=i==HighlightTool&&tool==HighlightTool||i==0&&(tool==1||tool==11)||i==14&&tool==NumberTool||i==13&&tool==WaterTool||i<6&&(i==tool||i==5&&tool==6);
             if(active)sel=a;

@@ -180,14 +180,17 @@ partial class Editor {
     }
     void PreviewTarget(Graphics g,Rectangle box){
         using(var pen=new Pen(blue,2))g.DrawRectangle(pen,box.X+1,box.Y+1,box.Width-2,box.Height-2);
-        var display=Screen.FromPoint(PointToScreen(probe)).Bounds;
-        display.Offset(-screen.X,-screen.Y);
-        int w=Math.Min(400,display.Width);
-        int x=Math.Max(display.Left,Math.Min(box.X,display.Right-w));
-        int y=box.Top-36>=display.Top?box.Top-36:box.Bottom+36<=display.Bottom?box.Bottom+6:display.Top+8;
+        var map=MapAt(probe);
+        var display=map.Logical;
+        var state=map.Begin(g);
+        int w=420;
+        int x=Math.Max(0,Math.Min(map.X(box.X),display.Right-w));
+        int top=map.Y(box.Top),bottom=map.Y(box.Bottom);
+        int y=top>=36?top-36:bottom+36<=display.Bottom?bottom+6:8;
         var badge=new Rectangle(x,y,w,30);
         Box(g,badge,ink,10);
         string mode=ocrFirst?"提取":scrollFirst?"滚动":"选中";
         Label(g,box.Width+" × "+box.Height+"    单击"+mode+"  ·  拖动框选  ·  Tab 切换  ·  Shift 自由",badge,Color.White,13);
+        g.Restore(state);
     }
 }

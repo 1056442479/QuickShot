@@ -112,7 +112,7 @@ partial class Editor {
         Invalidate();
     }
     void SlideMask(int x){
-        int n=Math.Max(2,Math.Min(30,2+(int)Math.Round((x-buttons[34].Left-9)*28.0/90)));
+        int n=Math.Max(2,Math.Min(30,2+SliderX(34,x,9,28)));
         if(strength!=n){strength=n;MaskStyle();}
     }
     void MaskAction(int id){
@@ -130,17 +130,14 @@ partial class Editor {
         Mark m=draft!=null?draft:activeMask;
         if(tool!=5||m==null||m.tool!=5||m.Bounds.Width<1||m.Bounds.Height<1)return;
         using(var p=new Pen(Color.DodgerBlue,2))g.DrawRectangle(p,m.Bounds);
-        foreach(var q in Handles(m.Bounds)){
-            g.FillEllipse(Brushes.White,q.X-5,q.Y-5,10,10);
-            g.DrawEllipse(Pens.DodgerBlue,q.X-5,q.Y-5,10,10);
-        }
+        foreach(var q in Handles(m.Bounds))DrawGrip(g,q,true);
     }
     int MaskHit(Point p,out Mark m){
         m=null;
         if(tool!=5)return -1;
         if(activeMask!=null&&activeMask.tool==5){
             int i=0;foreach(var q in Handles(activeMask.Bounds)){
-                if(Math.Abs(q.X-p.X)<=6&&Math.Abs(q.Y-p.Y)<=6){m=activeMask;return i;}
+                if(NearGrip(q,p)){m=activeMask;return i;}
                 i++;
             }
         }

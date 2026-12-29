@@ -96,7 +96,7 @@ partial class Editor {
         Invalidate();
     }
     void SlideWidth(int x){
-        int n=Math.Max(1,Math.Min(24,1+(int)Math.Round((x-buttons[75].X-10)*23.0/120)));
+        int n=Math.Max(1,Math.Min(24,1+SliderX(75,x,10,23)));
         if(weight==n)return;
         weight=n;if(ShapeSelected)selected.width=n;Invalidate();
     }
@@ -107,6 +107,7 @@ partial class Editor {
     }
     static readonly Cursor[] resizeCursors={Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE};
     Cursor PointerAt(Point p,int hit){
+        if(hit==GripHit)return Cursors.SizeAll;
         if(frameBar.Contains(p)||hit>=0)return Cursors.Hand;
         if(hit==-2)return Cursors.Default;
         if(NumberAt(p)!=null||TextAt(p)>=0)return Cursors.SizeAll;

@@ -10,7 +10,7 @@ partial class Editor {
         var f=LongImage(image,bounds,null,0,false);
         f.imported=true;f.Text="QuickShot  ·  图片编辑";
         var rect=f.area;
-        rect.Y=Math.Max(52,(bounds.Height-144-image.Height)/2);
+        rect.Y=Math.Max(rect.Y,(bounds.Height-f.ViewMap().Px(144)-image.Height)/2);
         f.area=rect;
         return f;
     }
@@ -61,14 +61,18 @@ partial class Editor {
         g.DrawImageUnscaled(source,area.Location);
     }
     void ImportHint(Graphics g){
-        if(Width<840)return;
+        var map=ViewMap();
+        if(map.Logical.Width<840)return;
         string hint="图片编辑    100%";
-        if(area.Height>Height-248)hint+="    滚轮上下浏览";
+        if(area.Height>Height-map.Px(248))hint+="    滚轮上下浏览";
         if(area.Width>Width)hint+="    Shift + 滚轮左右浏览";
-        var box=new Rectangle(Width-406,9,394,32);
-        if(frameBar.IntersectsWith(box))return;
+        var box=new Rectangle(map.Logical.Width-406,9,394,32);
+        var hintBox=map.Pixels(box);
+        if(frameBar.IntersectsWith(hintBox)||bar.IntersectsWith(hintBox)||palette.IntersectsWith(hintBox))return;
+        var state=map.Begin(g);
         Box(g,box,ink,12);
         Label(g,hint,box,Color.White,13);
+        g.Restore(state);
     }
     void ImportDrop(){
         AllowDrop=true;

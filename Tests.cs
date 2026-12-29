@@ -39,6 +39,9 @@ class Tests {
     }
     public static int Run(bool screen){
         try{
+            foreach(var display in Screen.AllScreens)
+                Editor.TestDisplay(display.Bounds);
+            UiMap.TestScale=1; // Baseline pixel fixtures use a 96-DPI display.
             using(var b=new Bitmap(420,730,PixelFormat.Format32bppRgb))
             using(var join=new Stitcher()){
                 if(screen){Editor.TestTargets();TestPinClose();QuickShot.TestDesktop();LongShot.TestFloating();}if(screen)using(var tiny=QuickShot.Grab(new Rectangle(0,0,1,1))) Check(tiny.Width==1,"screen");Random rng=new Random(23);
@@ -74,6 +77,8 @@ class Tests {
                 using(var highlight=new Editor(new Bitmap(1100,640),new Rectangle(0,0,1100,640),false))highlight.TestHighlights();
                 using(var pin=new Pin(new Bitmap(b),Point.Empty)){pin.Close();}
                 using(var edit=Editor.LongImage(new Bitmap(720,1800),new Rectangle(0,0,1100,640),null,0,false)){edit.TestPan();}
+                Editor.TestDpi();
+                Editor.TestBarMove();
                 Editor.TestControlCache();
                 Editor.TestPrecision();
                 Editor.TestPrivacy();
@@ -147,6 +152,125 @@ partial class Editor{
         using(var result=Result())if(result.GetPixel(230,220).R!=255||result.GetPixel(10,10).R!=0)
             throw new Exception("overlapping highlights");
         source.Dispose();tip.Dispose();
+    }
+    public static void TestDisplay(Rectangle bounds){
+        using(var image=new Bitmap(bounds.Width,bounds.Height))
+        using(var editor=new Editor(image,bounds,false)){
+            editor.area=new Rectangle(0,0,bounds.Width,bounds.Height);
+            editor.tool=5;
+            editor.Toolbar(null);editor.FramePanel(null);
+            var viewport=editor.ClientRectangle;
+            if(!viewport.Contains(editor.bar)||!viewport.Contains(editor.palette)||!viewport.Contains(editor.frameBar))
+                throw new Exception("native DPI layout "+bounds);
+            var button=editor.buttons[36];
+            if(editor.Hit(new Point(button.X+button.Width/2,button.Y+button.Height/2))!=36)
+                throw new Exception("native DPI hit test");
+            editor.tip.Dispose();
+        }
+    }
+    public static void TestBarMove(){
+        using(var image=new Bitmap(1100,640))
+        using(var editor=new Editor(image,new Rectangle(0,0,1100,640),false)){
+            editor.CheckBarMove();
+            editor.tip.Dispose();
+        }
+    }
+    void CheckBarMove(){
+        var crop=new Rectangle(50,90,980,330);
+        area=crop;tool=0;showColors=true;
+        Toolbar(null);FramePanel(null);
+        var original=bar;
+        int x=barGrip.Left+10,y=barGrip.Top+10;
+        if(Hit(new Point(x,y))!=GripHit)throw new Exception("missing toolbar grip");
+        TestGesture(x,y,x,y);
+        if(barPointer.HasValue)throw new Exception("click detached toolbar");
+        TestGesture(x,y,70,150);
+        Toolbar(null);
+        var moved=bar;
+        if(bar==original||area!=crop||marks.Count!=0||!showColors||movingBar||!barGrip.Contains(70,150))
+            throw new Exception("drag toolbar");
+        var mask=buttons[5];
+        TestGesture(mask.X+10,mask.Y+10,mask.X+10,mask.Y+10);
+        Toolbar(null);
+        if(tool!=5||bar!=moved||!palette.Contains(buttons[36]))throw new Exception("moved toolbar hit");
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left,2,70,150,0));
+        OnMouseUp(new MouseEventArgs(MouseButtons.Left,2,70,150,0));
+        Toolbar(null);
+        if(bar!=original||barPointer.HasValue||area!=crop)throw new Exception("restore toolbar");
+        longEdit=true;Toolbar(null);
+        TestGesture(barGrip.X+10,barGrip.Y+10,1099,639);
+        Toolbar(null);
+        if(bar.Bottom!=640||bar.Right!=1100||palette.Bottom>=bar.Top||!ClientRectangle.Contains(palette))
+            throw new Exception("dock toolbar at corner");
+    }
+    public static void TestDpi(){
+        using(var source=new Bitmap(1100,640))
+        using(var editor=new Editor(source,new Rectangle(0,0,1100,640),false)){
+            editor.CheckScaledPanels();
+            UiMap.TestScale=1.5f;
+            try{
+                editor.scales.Clear();
+                var p=new Point(100,100);
+                editor.pointer=p;editor.area=Rectangle.Empty;
+                source.SetPixel(p.X,p.Y,Color.Red);
+                using(var output=new Bitmap(1100,640))
+                using(var g=Graphics.FromImage(output)){
+                    var map=editor.FloatingAt(p,224,198);
+                    editor.PaintLens(g);
+                    var grid=map.Pixels(new Rectangle(12,12,200,96));
+                    if(output.GetPixel(grid.X+grid.Width/2,grid.Y+grid.Height/2).ToArgb()!=Color.Red.ToArgb())
+                        throw new Exception("DPI lens alignment");
+                }
+            }finally{UiMap.TestScale=1;}
+            editor.tip.Dispose();
+        }
+    }
+    void CheckScaledPanels(){
+        var sizes=new[]{new Size(640,480),new Size(768,1366),new Size(1024,768),new Size(1366,768),
+            new Size(1920,1080),new Size(2560,1440),new Size(2560,1600),new Size(3840,2160)};
+        foreach(var size in sizes)foreach(float scale in new[]{1f,1.25f,1.5f,1.75f,2f,2.5f}){
+            var monitor=new Rectangle(-size.Width,120,size.Width,size.Height);
+            var map=UiMap.EditorMap(monitor,scale);
+            foreach(bool longMode in new[]{true,false}){
+                longEdit=longMode;
+                area=Rectangle.Inflate(monitor,-10,-10);
+                foreach(int mode in new[]{0,2,3,4,5,NumberTool,HighlightTool}){
+                    tool=mode;showColors=true;buttons.Clear();palette=Rectangle.Empty;
+                    LayoutToolbar(null,map);LayoutFrame(null,map);
+                    if(!bar.Contains(barGrip)||!monitor.Contains(bar)||!monitor.Contains(palette)||!monitor.Contains(frameBar)||
+                        frameBar.IntersectsWith(bar)||frameBar.IntersectsWith(palette))
+                        throw new Exception("panel layout "+monitor+" "+scale+" "+bar+" "+palette+" "+frameBar);
+                    foreach(var item in buttons){
+                        var r=item.Value;
+                        if(!monitor.Contains(r)||Hit(new Point(r.Left+r.Width/2,r.Top+r.Height/2))!=item.Key)
+                            throw new Exception("button "+item.Key+" "+monitor+" "+scale);
+                    }
+                    if(tool==5){
+                        var slider=buttons[34];
+                        SlideMask(slider.Right-map.Px(9));if(strength!=30)throw new Exception("scaled maximum");
+                        SlideMask(slider.Left+map.Px(9));if(strength!=2)throw new Exception("scaled minimum");
+                    }
+                    barPointer=new Point(monitor.Right-1,monitor.Bottom-1);
+                    barOffset=new Point(15,20);
+                    buttons.Clear();LayoutToolbar(null,map);LayoutFrame(null,map);
+                    if(!monitor.Contains(bar)||!monitor.Contains(palette)||palette.Bottom>=bar.Top||
+                        frameBar.IntersectsWith(bar)||frameBar.IntersectsWith(palette))
+                        throw new Exception("floating toolbar "+scale+" "+monitor);
+                    barPointer=null;
+                }
+            }
+        }
+        longEdit=false;showColors=false;tool=5;area=new Rectangle(45,70,1000,235);
+        using(var frame=new Bitmap(1100,640))
+        using(var g=Graphics.FromImage(frame)){
+            g.Clear(Color.Gray);
+            var map=UiMap.EditorMap(ClientRectangle,1.5f);
+            buttons.Clear();LayoutToolbar(g,map);LayoutFrame(g,map);
+            var r=buttons[36];
+            if(frame.GetPixel(r.X+8,r.Y+r.Height/2).B<200)throw new Exception("scaled paint and hit alignment");
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/dpi.png",ImageFormat.Png);
+            using(var output=Result())if(output.Size!=area.Size)throw new Exception("scaled image export");
+        }
     }
     public static void TestDeleteKeys(){
         var bounds=new Rectangle(0,0,800,480);
@@ -611,6 +735,22 @@ partial class Editor{
         var again=new MouseEventArgs(MouseButtons.Left,1,920,200,0);
         OnMouseDown(again);OnMouseUp(again);
         if(marks.Count!=10||marks[9].text!="10"||redo.Count!=0)throw new Exception("number after undo");
+        var numberMsg=new Message();
+        var fourth=marks[3];
+        TestGesture(positions[2].X,positions[2].Y,positions[2].X,positions[2].Y);
+        ProcessCmdKey(ref numberMsg,Keys.Delete);
+        if(!marks[2].deleted||fourth.text!="3"||marks[4].text!="4"||marks[9].text!="9"||fourth.a!=positions[3])
+            throw new Exception("close numbering gap");
+        Action(6);
+        if(marks[2].deleted||fourth.text!="4"||marks[9].text!="10")throw new Exception("undo renumber");
+        Action(7);
+        if(fourth.text!="3"||marks[9].text!="9")throw new Exception("redo renumber");
+        TestGesture(positions[1].X,positions[1].Y,positions[1].X,positions[1].Y);
+        ProcessCmdKey(ref numberMsg,Keys.Back);
+        TestGesture(positions[2].X,positions[2].Y,positions[2].X,positions[2].Y);
+        if(fourth.text!="2"||marks[9].text!="8"||selected==null||selected.text!="9")
+            throw new Exception("number after consecutive deletes");
+        Action(6);Action(6);Action(6);
         Toolbar(null);FramePanel(null);
         if(frameBar.Bottom>=area.Top||frameBar.Left!=area.Left)throw new Exception("frame location");
         var slideStart=new MouseEventArgs(MouseButtons.Left,1,cornerRail.Left,cornerRail.Y,0);
@@ -912,6 +1052,23 @@ partial class LongShot {
                 throw new Exception("full screen scroll toolbar");
             full.timer.Dispose();
         }
+        try{
+            foreach(float scale in new[]{1.25f,1.5f,1.75f,2f,2.5f}){
+                UiMap.TestScale=scale;
+                using(var full=new LongShot(screen,null,0,false,screen)){
+                    if(!full.CanShow||full.Bounds.IntersectsWith(full.region)||full.Controls.Count!=7)
+                        throw new Exception("scaled scroll overlap");
+                    var strip=full.controls;
+                    int end=strip.Left;
+                    foreach(Control b in full.Controls){
+                        if(b.Left!=end||!full.ClientRectangle.Contains(b.Bounds))throw new Exception("scroll buttons");
+                        end=b.Right;
+                    }
+                    if(end!=strip.Right)throw new Exception("scroll bar width");
+                    full.timer.Dispose();
+                }
+            }
+        }finally{UiMap.TestScale=1;}
         var r=new Rectangle(374,84,764,500);
         using(var scene=new Bitmap(1200,690))
         using(var doc=new Bitmap(r.Width,1580,PixelFormat.Format32bppRgb))

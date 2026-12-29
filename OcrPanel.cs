@@ -140,8 +140,9 @@ partial class Editor {
     void ExtractText(){
         if(area.Width<3||area.Height<3)return;
         selected=null;activeMask=null;tool=-1;Invalidate();
-        using(var g=CreateGraphics())
-        using(var dialog=new OcrPanel(Result(),RectangleToScreen(area),g.DpiX)){
+        var bounds=RectangleToScreen(area);
+        float dpi=96*UiMap.ScaleAt(Screen.FromRectangle(bounds).Bounds.Location);
+        using(var dialog=new OcrPanel(Result(),bounds,dpi)){
             dialog.ShowDialog(this);
         }
         Focus();Invalidate();

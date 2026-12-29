@@ -8,15 +8,16 @@ partial class Editor {
     public static Editor LongImage(Bitmap image,Rectangle monitor,Mark stamp,int radius,bool shade){
         var f=new Editor(image,monitor,false);
         f.longEdit=true;f.corner=radius;f.shadow=shade;
-        f.area=new Rectangle(Math.Max(0,(monitor.Width-image.Width)/2),52,image.Width,image.Height);
+        f.area=new Rectangle(Math.Max(0,(monitor.Width-image.Width)/2),f.ViewMap().Px(52),image.Width,image.Height);
         if(stamp!=null)f.Commit(stamp);
         return f;
     }
     // Keep the full resolution image; only the viewport and annotation coordinates move.
     void Pan(int amount,bool horizontal=false){
-        if(horizontal&&area.Width<=Width||!horizontal&&imported&&area.Height<=Height-248)return;
+        var map=ViewMap();
+        if(horizontal&&area.Width<=Width||!horizontal&&imported&&area.Height<=Height-map.Px(248))return;
         if(input!=null)EndText(false);
-        int top=Math.Min(52,Math.Max(Height-196-area.Height,area.Y+amount));
+        int top=Math.Min(map.Px(52),Math.Max(Height-map.Px(196)-area.Height,area.Y+amount));
         int dx=horizontal?Math.Min(0,Math.Max(Width-area.Width,area.X+amount))-area.X:0;
         int dy=horizontal?0:top-area.Y;
         if(dx==0&&dy==0)return;

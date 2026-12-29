@@ -518,50 +518,54 @@ partial class LongShot:Form {
     string message="在选区内上下滚动";
     readonly Color blue=Color.FromArgb(10,145,255);
     Button up,down;
+    float uiScale;
+    int D(int value){return (int)Math.Round(value*uiScale);}
     protected override bool ShowWithoutActivation {get{return true;}}
     public LongShot(Rectangle r,Mark stamp=null,int radius=0,bool shadow=false,Rectangle? fixture=null){
         var monitor=fixture??Screen.FromPoint(new Point(r.X+r.Width/2,r.Y+r.Height/2)).Bounds;
-        const int barWidth=338;
-        if(monitor.Contains(r)&&r.Bottom+49>monitor.Bottom&&r.Top-49<monitor.Top&&
-           Math.Max(r.Left-monitor.Left,monitor.Right-r.Right)<barWidth+24&&monitor.Height>=150){
-            r.Height=monitor.Bottom-50-r.Top;
+        uiScale=Math.Min(UiMap.ScaleAt(monitor.Location),Math.Min(monitor.Width/362f,monitor.Height/200f));
+        int barWidth=D(338),reserve=D(50),required=D(49);
+        if(monitor.Contains(r)&&r.Bottom+required>monitor.Bottom&&r.Top-required<monitor.Top&&
+           Math.Max(r.Left-monitor.Left,monitor.Right-r.Right)<barWidth+D(24)&&monitor.Bottom-reserve-r.Top>=100){
+            r.Height=monitor.Bottom-reserve-r.Top;
             message="已为工具栏预留底部空间";
         }
-        fullScreen=r.Left==monitor.Left&&r.Right==monitor.Right&&r.Top==monitor.Top&&r.Bottom==monitor.Bottom-50;
+        fullScreen=r.Left==monitor.Left&&r.Right==monitor.Right&&r.Top==monitor.Top&&r.Bottom==monitor.Bottom-reserve;
         join.TrackSides=fullScreen;
         region=r;center=new Point(r.X+r.Width/2,r.Y+r.Height/2);
         watermark=stamp;cornerRadius=radius;addShadow=shadow;
         FormBorderStyle=FormBorderStyle.None;TopMost=true;StartPosition=FormStartPosition.Manual;
         ShowInTaskbar=false;DoubleBuffered=true;KeyPreview=true;AutoScaleMode=AutoScaleMode.None;
         BackColor=Color.FromArgb(46,51,60);Text="QuickShot · 长截图";
-        Font=new Font("Microsoft YaHei UI",14,GraphicsUnit.Pixel);
+        Font=new Font("Microsoft YaHei UI",D(14),GraphicsUnit.Pixel);
         Bounds=fixture??SystemInformation.VirtualScreen;
         hole=r;hole.Offset(-Left,-Top);
         sourceArea=hole;
         var cut=new Region(ClientRectangle);cut.Exclude(hole);Region=cut;
         var m=monitor;m.Offset(-Left,-Top);
         int left=hole.Left-m.Left,right=m.Right-hole.Right;
-        bool useLeft=left>=232||left>=right;
+        bool sideBar=hole.Bottom+required>m.Bottom&&hole.Top-required<m.Top;
+        bool useLeft=left>=right||!sideBar&&left>=D(232);
         int available=useLeft?left:right;
-        int w=Math.Min(340,available-24);
-        int x=useLeft?hole.Left-12-w:hole.Right+12;
-        if(w>=90)preview=new Rectangle(x,m.Top+16,w,m.Height-32);
+        int w=Math.Min(D(340),available-D(24));
+        int x=useLeft?hole.Left-D(12)-w:hole.Right+D(12);
+        if(w>=D(90))preview=new Rectangle(x,m.Top+16,w,m.Height-32);
         if(preview.IsEmpty&&r.Width>=320&&r.Height>=160)
-            floatingBounds=new Rectangle(r.Left+14,r.Top+14,Math.Min(280,r.Width/4),r.Height-28);
+            floatingBounds=new Rectangle(r.Left+14,r.Top+14,Math.Min(D(280),r.Width/4),r.Height-28);
         int bx=Math.Max(m.Left,Math.Min(m.Right-barWidth,hole.Right-barWidth));
-        if(hole.Bottom+49<=m.Bottom)controls=new Rectangle(bx,hole.Bottom+7,barWidth,40);
-        else if(hole.Top-49>=m.Top)controls=new Rectangle(bx,hole.Top-47,barWidth,40);
-        else if(available>=barWidth+24){
-            controls=new Rectangle(x,m.Bottom-56,barWidth,40);preview.Height-=54;
+        if(hole.Bottom+required<=m.Bottom)controls=new Rectangle(bx,hole.Bottom+D(7),barWidth,D(40));
+        else if(hole.Top-required>=m.Top)controls=new Rectangle(bx,hole.Top-D(47),barWidth,D(40));
+        else if(available>=barWidth+D(24)){
+            controls=new Rectangle(x,m.Bottom-D(56),barWidth,D(40));preview.Height-=D(54);
         }
         if(!controls.IsEmpty&&controls.IntersectsWith(preview)){
             if(controls.Top>m.Top+m.Height/2)preview.Height=controls.Top-preview.Top-10;
             else{int bottom=preview.Bottom;preview.Y=controls.Bottom+10;preview.Height=bottom-preview.Top;}
         }
-        if(preview.Width>=180&&preview.Height>100){
-            info=new Rectangle(preview.Left,preview.Bottom-36,preview.Width,36);preview.Height-=42;
+        if(preview.Width>=D(180)&&preview.Height>D(100)){
+            info=new Rectangle(preview.Left,preview.Bottom-D(36),preview.Width,D(36));preview.Height-=D(42);
         }else if(!controls.IsEmpty){
-            var candidate=new Rectangle(controls.Left-270,controls.Top,264,40);
+            var candidate=new Rectangle(controls.Left-D(270),controls.Top,D(264),D(40));
             if(m.Contains(candidate)&&!candidate.IntersectsWith(preview))info=candidate;
         }
         // A full-monitor window can intercept wheel routing even with a
@@ -624,7 +628,7 @@ partial class LongShot:Form {
     }
     Button Add(string text,int dx,int w,Action click){
         var b=new Button{Text=text,FlatStyle=FlatStyle.Flat,BackColor=Color.White,ForeColor=Color.FromArgb(32,44,62),Cursor=Cursors.Hand,
-            Bounds=new Rectangle(controls.Left+dx,controls.Top,w,controls.Height),TabStop=false};
+            Bounds=new Rectangle(controls.Left+D(dx),controls.Top,D(dx+w)-D(dx),controls.Height),TabStop=false};
         b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.AliceBlue;
         b.Click+=(s,e)=>click();Controls.Add(b);return b;
     }

@@ -47,8 +47,7 @@ partial class Editor {
         }
     }
     void Slide(int x){
-        var track=Rectangle.Inflate(buttons[41],-10,-14);
-        int n=minSize+(int)Math.Round((maxSize-minSize)*(x-track.X)/(double)track.Width);
+        int n=minSize+SliderX(41,x,10,maxSize-minSize);
         n=Math.Max(minSize,Math.Min(maxSize,n));
         if(n!=PanelSize){PanelSize=n;ApplyTextStyle();}
     }
@@ -76,6 +75,6 @@ partial class Editor {
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
         base.OnMouseCaptureChanged(e);
-        if(!Capture){EndWidth();FinishShape();adjustMask=maskSlide=false;sizingText=false;slidingCorner=false;}
+        if(!Capture){movingBar=false;EndWidth();FinishShape();adjustMask=maskSlide=false;sizingText=false;slidingCorner=false;}
     }
 }

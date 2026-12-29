@@ -63,6 +63,7 @@ class Pin:Form {
         MouseEnter+=refresh;MouseLeave+=refresh;MouseCaptureChanged+=refresh;
         closePin.MouseEnter+=refresh;closePin.MouseLeave+=refresh;
         closePin.Click+=(s,e)=>Close();
+        LocationChanged+=(s,e)=>LayoutClose();
         ResizeImage();
         Location=new Point(Math.Max(screen.Left,Math.Min(pos.X,screen.Right-Width)),Math.Max(screen.Top,Math.Min(pos.Y,screen.Bottom-Height)));
         var menu=new ContextMenuStrip();
@@ -82,10 +83,14 @@ class Pin:Form {
     }
     protected override void OnResize(EventArgs e){
         base.OnResize(e);
+        LayoutClose();
+    }
+    void LayoutClose(){
         if(closePin==null)return;
+        float dpi=UiMap.ScaleAt(Screen.FromRectangle(Bounds).Bounds.Location);
         int edge=Math.Min(ClientSize.Width,ClientSize.Height);
-        int margin=Math.Min(13,edge/8);
-        int size=Math.Max(1,Math.Min(27,Math.Min(edge-2*margin,Math.Max(12,ClientSize.Width/3))));
+        int margin=Math.Min((int)Math.Round(13*dpi),edge/8);
+        int size=Math.Max(1,Math.Min((int)Math.Round(27*dpi),Math.Min(edge-2*margin,Math.Max(12,ClientSize.Width/3))));
         closePin.SetBounds(ClientSize.Width-margin-size,margin,size,size);
         closePin.Invalidate();
     }

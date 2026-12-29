@@ -157,7 +157,9 @@ class QuickShot:Form {
     }
     void Options(bool testing=false){
         if(settings!=null){settings.Activate();return;}
-        var window=new W.Window{Title="QuickShot  ·  设置",MaxHeight=W.SystemParameters.WorkArea.Height,Width=465,SizeToContent=W.SizeToContent.Height,ResizeMode=W.ResizeMode.NoResize,WindowStartupLocation=W.WindowStartupLocation.CenterScreen,FontFamily=new W.Media.FontFamily("Microsoft YaHei UI"),FontSize=14};
+        var work=Screen.FromPoint(Cursor.Position).WorkingArea;
+        float dpi=UiMap.ScaleAt(work.Location);
+        var window=new W.Window{Title="QuickShot  ·  设置",MaxHeight=work.Height/dpi,Width=Math.Min(465,work.Width/dpi),SizeToContent=W.SizeToContent.Height,ResizeMode=W.ResizeMode.NoResize,WindowStartupLocation=W.WindowStartupLocation.CenterScreen,FontFamily=new W.Media.FontFamily("Microsoft YaHei UI"),FontSize=14};
         settings=window;
         var panel=new C.StackPanel{Margin=new W.Thickness(28)};
         window.Content=new C.ScrollViewer{Content=panel,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto};

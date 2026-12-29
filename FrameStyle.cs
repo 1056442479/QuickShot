@@ -63,27 +63,34 @@ partial class Editor {
     void FramePanel(Graphics g){
         frameBar=Rectangle.Empty;
         if(area.Width<3||area.Height<3||DrawingCrop)return;
-        var monitor=Screen.FromPoint(PointToScreen(area.Location)).Bounds;
-        monitor.Offset(-screen.X,-screen.Y);
-        int x=Math.Max(monitor.Left,Math.Min(area.Left,monitor.Right-412));
-        int y=area.Top-42;
-        if(y<monitor.Top)y=area.Top+9;
-        if(longEdit){y=9;x=Math.Max(0,Math.Min(Width-412,area.X));}
-        frameBar=new Rectangle(x,y,412,32);
-        if(frameBar.IntersectsWith(bar)||frameBar.IntersectsWith(palette)){
-            y=Math.Min(bar.Top,palette.IsEmpty?bar.Top:palette.Top)-41;
-            if(y<monitor.Top)y=area.Top+9;
-            frameBar.Y=y;
+        LayoutFrame(g,longEdit?ViewMap():MapAt(area.Location));
+    }
+    void LayoutFrame(Graphics g,UiMap map){
+        frameScale=map.Scale;
+        var monitor=map.Logical;
+        int x=Math.Max(0,Math.Min(map.X(area.Left),monitor.Width-412));
+        int top=map.Y(area.Top);
+        int y=longEdit?9:top>=42?top-42:top+9;
+        y=Math.Max(0,Math.Min(y,monitor.Height-32));
+        var panel=new Rectangle(x,y,412,32);
+        var actual=map.Pixels(panel);
+        if(actual.IntersectsWith(bar)||actual.IntersectsWith(palette)){
+            int above=map.Y(Math.Min(bar.Top,palette.IsEmpty?bar.Top:palette.Top))-41;
+            y=above>=0?above:Math.Min(monitor.Height-32,map.Y(Math.Max(bar.Bottom,palette.Bottom))+9);
+            panel.Y=y;
         }
-        cornerRail=new Rectangle(x+158,y+14,120,4);
-        shadowButton=new Rectangle(x+320,y,92,32);
+        frameBar=map.Pixels(panel);
+        var rail=new Rectangle(x+158,y+14,120,4);
+        cornerRail=map.Pixels(rail);
+        shadowButton=map.Pixels(new Rectangle(x+320,y,92,32));
         if(g==null)return;
-        PanelBox(g,frameBar);
+        var state=map.Begin(g);
+        PanelBox(g,panel);
         Label(g,area.Width+" × "+area.Height,new Rectangle(x+2,y,110,32),ink,14);
         Label(g,"圆角",new Rectangle(x+109,y,38,32),ink,14);
-        Box(g,cornerRail,Color.FromArgb(230,232,235),4);
-        int pos=cornerRail.Left+(int)Math.Round((double)Radius*cornerRail.Width/FrameStyle.Limit(area));
-        if(pos>cornerRail.Left)Box(g,new Rectangle(cornerRail.Left,y+14,pos-cornerRail.Left,4),blue,4);
+        Box(g,rail,Color.FromArgb(230,232,235),4);
+        int pos=rail.Left+(int)Math.Round((double)Radius*rail.Width/FrameStyle.Limit(area));
+        if(pos>rail.Left)Box(g,new Rectangle(rail.Left,y+14,pos-rail.Left,4),blue,4);
         g.FillEllipse(Brushes.Gainsboro,pos-10,y+7,21,21);
         g.FillEllipse(Brushes.White,pos-10,y+6,20,20);
         g.DrawEllipse(Pens.Gainsboro,pos-10,y+6,20,20);
@@ -91,6 +98,7 @@ partial class Editor {
         Label(g,"阴影",new Rectangle(x+324,y,39,32),ink,14);
         Box(g,new Rectangle(x+367,y+6,35,20),shadow?blue:Color.FromArgb(207,212,222),20);
         g.FillEllipse(Brushes.White,x+(shadow?384:369),y+8,16,16);
+        g.Restore(state);
     }
     void ChangeRadius(int x){
         double fraction=Math.Max(0,Math.Min(1,(x-cornerRail.Left)/(double)cornerRail.Width));
@@ -100,7 +108,7 @@ partial class Editor {
     bool FrameClick(Point p){
         FramePanel(null);
         if(!frameBar.Contains(p))return false;
-        if(Rectangle.Inflate(cornerRail,11,13).Contains(p)){
+        if(Rectangle.Inflate(cornerRail,(int)(11*frameScale),(int)(13*frameScale)).Contains(p)){
             slidingCorner=true;Capture=true;ChangeRadius(p.X);
         }else{
             Capture=false;

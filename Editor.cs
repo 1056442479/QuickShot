@@ -54,10 +54,7 @@ partial class Editor:Form {
         state=g.Save();using(var path=Mark.Round(area,Radius*2))g.SetClip(path);
         PaintMarks(g);DrawSelection(g);g.Restore(state);DrawMaskBox(g);
         using(var p=new Pen(blue,2))using(var path=Mark.Round(area,Radius*2))g.DrawPath(p,path);
-        if(!longEdit)foreach(Point q in Handles()){
-            g.FillRectangle(Brushes.White,q.X-4,q.Y-4,8,8);
-            g.DrawRectangle(Pens.DodgerBlue,q.X-4,q.Y-4,8,8);
-        }
+        if(!longEdit)foreach(Point q in Handles())DrawGrip(g,q,false);
         if(DrawingCrop)Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
         else {Toolbar(g);FramePanel(g);if(imported)ImportHint(g);}
         PaintLens(g);
@@ -84,9 +81,9 @@ partial class Editor:Form {
     }
     int HandleAt(Point p){
         if(longEdit||area.IsEmpty)return -1;
-        int i=0;foreach(var q in Handles()){if(Math.Abs(q.X-p.X)<7&&Math.Abs(q.Y-p.Y)<7)return i;i++;}return -1;
+        int i=0;foreach(var q in Handles()){if(NearGrip(q,p))return i;i++;}return -1;
     }
-    void Commit(Mark m){marks.Add(m);redo.Clear();Invalidate();}
+    void Commit(Mark m){marks.Add(m);RenumberAfter(m);redo.Clear();Invalidate();}
     void Type(Point at,int index){
         selected=null;
         edit=index;
@@ -134,6 +131,7 @@ partial class Editor:Form {
         }
         // Recalculate hit regions even if no paint occurred after the last action.
         Toolbar(null);
+        if(barGrip.Contains(e.Location)){BeginBarMove(e);return;}
         if(FrameClick(e.Location))return;
         int id=Hit(e.Location);
         if(id==-2){Capture=false;return;}
@@ -194,6 +192,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
+        if(movingBar){MoveBar(e.Location);return;}
         if(picking){sample=e.Location;Invalidate();return;}
         FollowPointer(e.Location);
         if(shadeSliding){SlideShade(e.X);return;}
@@ -212,7 +211,11 @@ partial class Editor:Form {
             int hit=Hit(e.Location);
             var next=PointerAt(e.Location,hit);
             if(Cursor!=next)Cursor=next;
-            if(hit!=hover){hover=hit;tip.SetToolTip(this,hit>=0&&hit<names.Length?names[hit]:"");Invalidate();}
+            if(hit!=hover){
+                hover=hit;
+                tip.SetToolTip(this,hit==GripHit?"拖动工具栏 · 双击恢复自动位置":hit>=0&&hit<names.Length?names[hit]:"");
+                Invalidate();
+            }
             if(area.IsEmpty){
                 TrackTarget(e.Location);
                 if(!ShowLens&&Candidate.IsEmpty)Invalidate();
@@ -247,6 +250,12 @@ partial class Editor:Form {
     }
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
+        if(movingBar&&e.Button==MouseButtons.Left){
+            MoveBar(e.Location);movingBar=false;Capture=false;
+            hover=Hit(e.Location);Cursor=PointerAt(e.Location,hover);
+            if(hover!=GripHit)tip.SetToolTip(this,"");
+            Invalidate();return;
+        }
         if(shadeSliding){
             SlideShade(e.X);shadeSliding=false;Capture=false;
             if(Shade!=liveShade)Commit(new Mark{tool=HighlightShade,width=liveShade});
@@ -349,8 +358,13 @@ partial class Editor:Form {
         if(i<=7)selected=null;
         if(i==0&&(tool==1||tool==11))tool=0;
         else if(i<6)tool=tool==i||(i==5&&tool==6)?-1:i;
-        else if(i==6&&marks.Count>0){marks[marks.Count-1].SwapShape();redo.Push(marks[marks.Count-1]);marks.RemoveAt(marks.Count-1);}
-        else if(i==7&&redo.Count>0){var m=redo.Pop();m.SwapShape();marks.Add(m);}
+        else if(i==6&&marks.Count>0){
+            var m=marks[marks.Count-1];
+            m.SwapShape();redo.Push(m);marks.RemoveAt(marks.Count-1);RenumberAfter(m);
+        }
+        else if(i==7&&redo.Count>0){
+            var m=redo.Pop();m.SwapShape();marks.Add(m);RenumberAfter(m);
+        }
         else if(i==11){Close();return;}
         else if(i==8){var pos=PointToScreen(area.Location);if(shadow)pos.Offset(-FrameStyle.Padding,-FrameStyle.Padding);var p=new Pin(Result(),pos);Close();p.Show();return;}
         else if(i==9){
