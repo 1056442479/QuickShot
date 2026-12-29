@@ -50,19 +50,7 @@ partial class Editor {
         PanelBox(g,new Rectangle(x,y,234,232));
         var c=source.GetPixel(p.X,p.Y);
         int gx=x+13,gy=y+12;
-        g.SmoothingMode=SmoothingMode.None;
-        using(var grid=new Pen(Color.FromArgb(38,40,50,70)))
-        for(int j=-4;j<=4;j++)for(int i=-8;i<=8;i++){
-            var q=new Point(p.X+i,p.Y+j);
-            var r=new Rectangle(gx+(i+8)*12,gy+(j+4)*12,12,12);
-            Color pixel=new Rectangle(Point.Empty,source.Size).Contains(q)?source.GetPixel(q.X,q.Y):Color.Gainsboro;
-            using(var brush=new SolidBrush(pixel))g.FillRectangle(brush,r);
-            g.DrawRectangle(grid,r);
-        }
-        g.DrawRectangle(Pens.Black,gx+94,gy+46,16,16);
-        g.DrawRectangle(Pens.White,gx+95,gy+47,14,14);
-        g.DrawRectangle(Pens.Black,gx+96,gy+48,12,12);
-        g.SmoothingMode=SmoothingMode.AntiAlias;
+        PixelGrid(g,p,new Rectangle(gx,gy,204,108),12);
         Box(g,new Rectangle(x+13,y+133,44,44),Color.Gainsboro,12);
         Box(g,new Rectangle(x+14,y+134,42,42),c,11);
         using(var font=new Font("Consolas",17,FontStyle.Bold,GraphicsUnit.Pixel))

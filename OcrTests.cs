@@ -51,6 +51,11 @@ class OcrTests {
                     var dark=Paddle.Extract(small,CancellationToken.None);
                     File.AppendAllText("ocr-test.log","\r\n"+dark);
                     if(!dark.Contains("13800138000"))return 5;
+                    var rows=Paddle.ReadRows(small,CancellationToken.None);
+                    var hits=PrivacyHit.Find(rows,"",small.Size);
+                    if(!hits.Exists(h=>h.Kind=="手机号"&&h.Box.Top<=65&&h.Box.Bottom>=65))return 6;
+                    using(var dialog=new PrivacyDialog((Bitmap)small.Clone(),new Rectangle(0,0,580,110)))
+                        dialog.CheckUI(rows);
                 }
                 return 0;
             }

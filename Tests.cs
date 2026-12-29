@@ -1,4 +1,5 @@
 using System.Windows.Forms;
+using System.Collections.Generic;
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -74,6 +75,9 @@ class Tests {
                 using(var pin=new Pin(new Bitmap(b),Point.Empty)){pin.Close();}
                 using(var edit=Editor.LongImage(new Bitmap(720,1800),new Rectangle(0,0,1100,640),null,0,false)){edit.TestPan();}
                 Editor.TestControlCache();
+                Editor.TestPrecision();
+                Editor.TestPrivacy();
+                Editor.TestDeleteKeys();
                 Editor.TestPictureTools();
                 LongShot.TestDocument();
                 using(var scroll=new LongShot(new Rectangle(10,10,200,220))){scroll.Close();}
@@ -143,6 +147,122 @@ partial class Editor{
         using(var result=Result())if(result.GetPixel(230,220).R!=255||result.GetPixel(10,10).R!=0)
             throw new Exception("overlapping highlights");
         source.Dispose();tip.Dispose();
+    }
+    public static void TestDeleteKeys(){
+        var bounds=new Rectangle(0,0,800,480);
+        using(var image=new Bitmap(800,480))
+        using(var editor=new Editor(image,bounds,false)){
+            editor.area=bounds;
+            var msg=new Message();
+            foreach(Keys key in new[]{Keys.Back,Keys.Delete}){
+                foreach(int kind in new[]{0,2,4,NumberTool,HighlightTool,5,6}){
+                    editor.marks.Clear();editor.redo.Clear();editor.tool=kind;
+                    var m=new Mark{tool=kind,a=new Point(80,80),b=new Point(150,150),text="1",width=3};
+                    editor.Commit(m);
+                    if(m.IsMask)editor.activeMask=m;else editor.selected=m;
+                    if(!editor.ProcessCmdKey(ref msg,key)||editor.selected!=null||editor.activeMask!=null||
+                        !(m.IsMask?editor.Removed(m):m.deleted))throw new Exception("delete "+key+" "+kind);
+                    if(editor.TextAt(m.a)>=0||editor.NumberAt(m.a)!=null)throw new Exception("deleted mark hit");
+                    editor.Action(6);
+                    if(m.deleted||editor.Removed(m)||kind==4&&editor.TextAt(m.a)<0||
+                        kind==NumberTool&&editor.NumberAt(m.a)!=m)throw new Exception("undo delete "+kind);
+                    editor.Action(7);
+                    if(!(m.IsMask?editor.Removed(m):m.deleted))throw new Exception("redo delete "+kind);
+                }
+            }
+            editor.tip.Dispose();
+        }
+    }
+    public static void TestPrivacy(){
+        var rows=new List<List<Paddle.Word>>();
+        int y=12;
+        foreach(var text in new[]{"138 0013 8000","11010119900101123X","4111-1111-1111-1111",
+            "test@example.com","192。168.0.1","项目 Z","300.289.398.500","普通文字"}){
+            rows.Add(new List<Paddle.Word>{new Paddle.Word(new Rectangle(20,y,240,30),text)});
+            y+=44;
+        }
+        rows.Add(new List<Paddle.Word>{new Paddle.Word(new Rectangle(20,380,100,28),"１３８００"),
+            new Paddle.Word(new Rectangle(130,380,114,28),"138000")});
+        var size=new Size(700,1200);
+        var hits=PrivacyHit.Find(rows,"项目Z，abc",size);
+        if(hits.Count!=8||hits[0].Kind!="手机号"||hits[1].Kind!="身份证号"||hits[2].Kind!="疑似银行卡号"||
+            hits[3].Kind!="邮箱"||hits[4].Kind!="IPv4 地址"||hits[5].Kind!="关键词"||hits[7].Box.X!=127)
+            throw new Exception("privacy rules "+hits.Count);
+        var bounds=new Rectangle(0,0,1100,640);
+        using(var image=new Bitmap(size.Width,size.Height))
+        using(var editor=LongImage(image,bounds,null,0,false)){
+            using(var g=Graphics.FromImage(image))g.Clear(Color.White);
+            editor.Action(5);editor.Toolbar(null);
+            var menu=editor.palette;
+            if(!menu.Contains(editor.buttons[36]))throw new Exception("missing privacy button");
+            editor.ApplyPrivacy(hits.ConvertAll(h=>h.Box));
+            editor.Action(6);editor.Pan(-220);
+            using(var result=editor.Result())if(result.GetPixel(50,20).R!=255)throw new Exception("privacy undo");
+            editor.Action(7);
+            var crop=editor.area;
+            var origin=crop.Location;
+            editor.Commit(new Mark{tool=5,width=5,a=new Point(origin.X+10,origin.Y+10),b=new Point(origin.X+200,origin.Y+50)});
+            using(var result=editor.Result()){
+                foreach(var hit in hits)if(result.GetPixel(hit.Box.X+5,hit.Box.Y+5).ToArgb()!=Color.Black.ToArgb())
+                    throw new Exception("privacy export");
+                if(result.GetPixel(30,325).R!=255)throw new Exception("privacy false positive");
+            }
+            editor.Action(35);
+            using(var result=editor.Result())if(result.GetPixel(50,20).R!=255)throw new Exception("privacy clear");
+            editor.Action(6);editor.shadow=true;
+            using(var result=editor.Result())if(result.GetPixel(50+FrameStyle.Padding,20+FrameStyle.Padding).R!=0)
+                throw new Exception("privacy frame");
+            editor.tip.Dispose();
+        }
+    }
+    public static void TestPrecision(){
+        var display=new Rectangle(-1100,-80,1100,640);
+        foreach(int x in new[]{display.Left,-1})foreach(int y in new[]{display.Top,display.Bottom-1}){
+            var point=new Point(x,y);
+            var box=LensBounds(point,display);
+            if(!display.Contains(box)||box.Contains(point))throw new Exception("lens placement");
+        }
+        var bounds=new Rectangle(0,0,1100,640);
+        using(var image=new Bitmap(bounds.Width,bounds.Height))
+        using(var editor=new Editor(image,bounds,false))
+        using(var canvas=new Bitmap(1100,640))
+        using(var g=Graphics.FromImage(canvas)){
+            using(var bg=Graphics.FromImage(image)){
+                bg.Clear(Color.WhiteSmoke);
+                bg.FillRectangle(Brushes.RoyalBlue,0,0,155,156);
+            }
+            var p=new Point(155,155);
+            image.SetPixel(p.X,p.Y,Color.Crimson);
+            editor.pointer=p;
+            foreach(int step in new[]{8,12,16}){
+                editor.zoom=step;
+                editor.OnPaint(new PaintEventArgs(g,bounds));
+                var box=editor.LensAt(p);
+                int x=box.X+112,y=box.Y+60;
+                if(canvas.GetPixel(x,y).ToArgb()!=Color.Crimson.ToArgb()||
+                    canvas.GetPixel(x-step,y-2).ToArgb()!=Color.RoyalBlue.ToArgb())
+                    throw new Exception("pixel alignment "+step);
+                if(step==12&&Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")
+                    canvas.Save("bin/lens.png",ImageFormat.Png);
+            }
+            editor.PrecisionKey(Keys.M);
+            if(editor.ShowLens)throw new Exception("hide lens");
+            editor.PrecisionKey(Keys.M);
+            editor.PrecisionKey(Keys.Add);
+            if(editor.zoom!=16)throw new Exception("zoom");
+            editor.area=new Rectangle(0,0,100,90);
+            editor.PrecisionKey(Keys.Left);
+            editor.PrecisionKey(Keys.Down);
+            editor.PrecisionKey(Keys.Shift|Keys.Right);
+            editor.PrecisionKey(Keys.Shift|Keys.Up);
+            if(editor.ShowLens||editor.area!=new Rectangle(0,1,101,89))throw new Exception("precision keys");
+            editor.area=new Rectangle(1097,637,3,3);
+            editor.PrecisionKey(Keys.Shift|Keys.Left);
+            editor.PrecisionKey(Keys.Shift|Keys.Down);
+            editor.PrecisionKey(Keys.Right);
+            if(editor.area!=new Rectangle(1097,637,3,3))throw new Exception("crop limits");
+            editor.tip.Dispose();
+        }
     }
     public static void TestControlCache(){
         var cache=new ControlCache();

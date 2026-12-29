@@ -18,7 +18,7 @@ partial class Editor {
         if(tool!=NumberTool||!area.Contains(p))return null;
         for(int i=marks.Count-1;i>=0;i--){
             Mark m=marks[i];
-            if(m.tool!=NumberTool)continue;
+            if(m.deleted||m.tool!=NumberTool)continue;
             int dx=p.X-m.a.X,dy=p.Y-m.a.Y;
             if(dx*dx+dy*dy<=m.Radius*m.Radius)return m;
         }

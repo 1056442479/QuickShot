@@ -57,9 +57,12 @@ partial class Editor {
     int MaskStart {get{return 1+marks.FindLastIndex(m=>m.tool==ClearMasks&&m.removed==null);}}
     bool Removed(Mark m){return marks.Exists(entry=>entry.tool==ClearMasks&&entry.removed==m);}
     void MaskPanel(Graphics g,int x,int y){
-        palette=new Rectangle(x,y,620,50);
+        palette=new Rectangle(x,y,720,50);
+        buttons[36]=new Rectangle(x+620,y+8,92,34);
         if(g!=null){
             PanelBox(g,palette);
+            Box(g,buttons[36],hover==36?Color.RoyalBlue:blue,11);
+            Label(g,"智能打码",buttons[36],Color.White,14);
             foreach(int offset in new[]{180,350,526})g.DrawLine(Pens.Gainsboro,x+offset,y+13,x+offset,y+37);
         }
         int[] ids={32,33,31,30,35};
@@ -116,7 +119,7 @@ partial class Editor {
         if(id==30||id==31){tool=id-25;activeMask=null;}
         if(id==32||id==33){soft=id==33;MaskStyle();}
         if(id==35){
-            for(int i=MaskStart;i<marks.Count;i++)if(marks[i].IsMask&&!Removed(marks[i])){
+            for(int i=MaskStart;i<marks.Count;i++)if((marks[i].IsMask||marks[i].tool==PrivacyTool)&&!Removed(marks[i])){
                 Commit(new Mark{tool=ClearMasks});break;
             }
             activeMask=null;

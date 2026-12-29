@@ -17,7 +17,7 @@ partial class Editor {
         if((tool!=4&&tool!=-1)||!area.Contains(p))return -1;
         for(int i=marks.Count-1;i>=0;i--){
             var m=marks[i];
-            if(m.tool==4&&m!=writing&&Rectangle.Inflate(TextBounds(m),3,3).Contains(p))return i;
+            if(!m.deleted&&m.tool==4&&m!=writing&&Rectangle.Inflate(TextBounds(m),3,3).Contains(p))return i;
         }
         return -1;
     }

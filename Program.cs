@@ -16,6 +16,8 @@ class QuickShot:Form {
     string[] keys={"Alt+A","Alt+S","Alt+P","Alt+D","Ctrl+Alt+C","Ctrl+Alt+I"};
     string[] actions={"区域截图","滚动截图","固定剪贴板图片","提取文字","屏幕取色","导入图片编辑"};
     static bool jpg,copy=true,quiet=true,smart=true;
+    internal static int CaptureZoom=12;
+    static readonly int[] zoomValues={0,8,12,16};
     NotifyIcon tray=new NotifyIcon();
     W.Window settings;
     public static bool busy;
@@ -65,6 +67,8 @@ class QuickShot:Form {
         try{
             if(!fresh){
                 string[] p=File.ReadAllLines(file);
+                int value;
+                if(p.Length>10&&int.TryParse(p[10],out value)&&Array.IndexOf(zoomValues,value)>=0)CaptureZoom=value;
                 if(p.Length>=5){Array.Copy(p,keys,3);if(p.Length>=7)keys[3]=p[6];if(p.Length>=9){keys[4]=p[7];keys[5]=p[8];}jpg=p[3]=="jpg";copy=p[4]=="yes";smart=p.Length<10||p[9]!="no";quiet=p.Length<6||p[5]=="yes";}
             }else Persist(true);
         }catch(Exception e){Error(e);}
@@ -79,7 +83,7 @@ class QuickShot:Form {
             if(start)k.SetValue("QuickShot","\""+Application.ExecutablePath+"\" --tray");
             else k.DeleteValue("QuickShot",false);
         }
-        File.WriteAllLines(file,new[]{keys[0],keys[1],keys[2],jpg?"jpg":"png",copy?"yes":"no",quiet?"yes":"no",keys[3],keys[4],keys[5],smart?"yes":"no"});
+        File.WriteAllLines(file,new[]{keys[0],keys[1],keys[2],jpg?"jpg":"png",copy?"yes":"no",quiet?"yes":"no",keys[3],keys[4],keys[5],smart?"yes":"no",CaptureZoom.ToString()});
     }
     string Bind(){
         var menu=new ContextMenuStrip();
@@ -165,6 +169,8 @@ class QuickShot:Form {
         panel.Children.Add(auto);panel.Children.Add(background);panel.Children.Add(recognize);panel.Children.Add(clip);
         var format=new C.ComboBox{ItemsSource=new[]{"PNG","JPG"},SelectedIndex=jpg?1:0};
         Row(panel,"默认保存格式",format);
+        var lens=new C.ComboBox{ItemsSource=new[]{"关闭","8×","12×","16×"},SelectedIndex=Array.IndexOf(zoomValues,CaptureZoom)};
+        Row(panel,"截图放大镜",lens);
         panel.Children.Add(new C.TextBlock{Text="全局快捷键",FontWeight=W.FontWeights.Bold,Margin=new W.Thickness(0,18,0,4)});
         C.TextBox[] edits=new C.TextBox[keys.Length];
         for(int i=0;i<keys.Length;i++){edits[i]=new C.TextBox{Text=keys[i]};Row(panel,actions[i],edits[i]);}
@@ -183,6 +189,7 @@ class QuickShot:Form {
             keys=Array.ConvertAll(edits,t=>t.Text.Trim());
             string fail=Bind();
             if(fail!=""){keys=old;Bind();W.MessageBox.Show(fail+"请修改后重试。");return;}
+            CaptureZoom=zoomValues[lens.SelectedIndex];
             smart=recognize.IsChecked==true;
             quiet=background.IsChecked==true;jpg=format.SelectedIndex==1;copy=clip.IsChecked==true;
             try{Persist(auto.IsChecked==true);window.Close();}catch(Exception ex){Error(ex);}

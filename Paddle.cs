@@ -75,7 +75,18 @@ static class Paddle {
         }
         return count>0&&score/count>=.50?Clean(s.ToString()):"";
     }
+    internal sealed class Word {
+        public Rectangle Box;
+        public string Text;
+        public Word(Rectangle box,string text){Box=box;Text=text;}
+    }
     public static string Extract(Bitmap b,CancellationToken token){
+        var lines=new List<string>();
+        foreach(var row in ReadRows(b,token))
+            lines.Add(Clean(string.Join(" ",row.ConvertAll(w=>w.Text))));
+        return string.Join(Environment.NewLine,lines);
+    }
+    internal static List<List<Word>> ReadRows(Bitmap b,CancellationToken token){
         lock(gate){
             token.ThrowIfCancellationRequested();
             using(var ort=new Ort()){
@@ -92,18 +103,18 @@ static class Paddle {
                 }
                 if(boxes.Count==0&&b.Height<=120&&b.Width>b.Height*2)boxes.Add(new Rectangle(Point.Empty,b.Size));
                 boxes.Sort((a,c)=>(a.Top+a.Bottom).CompareTo(c.Top+c.Bottom));
-                var lines=new List<string>();
+                var lines=new List<List<Word>>();
                 for(int i=0;i<boxes.Count;){
                     var first=boxes[i++];var row=new List<Rectangle>{first};
                     while(i<boxes.Count&&boxes[i].Top+boxes[i].Bottom-first.Top-first.Bottom<Math.Min(first.Height,boxes[i].Height)*.78)row.Add(boxes[i++]);
-                    row.Sort((a,c)=>a.Left.CompareTo(c.Left));var words=new List<string>();
+                    row.Sort((a,c)=>a.Left.CompareTo(c.Left));var words=new List<Word>();
                     foreach(var rect in row){
                         token.ThrowIfCancellationRequested();
-                        string s=Read(ort,b,rect);if(s.Length>0)words.Add(s);
+                        string s=Read(ort,b,rect);if(s.Length>0)words.Add(new Word(rect,s));
                     }
-                    if(words.Count>0)lines.Add(Clean(string.Join(" ",words)));
+                    if(words.Count>0)lines.Add(words);
                 }
-                return string.Join(Environment.NewLine,lines);
+                return lines;
             }
         }
     }
