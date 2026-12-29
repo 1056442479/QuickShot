@@ -4,3 +4,4 @@ bin/
 obj/
 .vs/
 test-error.log
+ocr-test.log

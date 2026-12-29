@@ -13,8 +13,8 @@ class QuickShot:Form {
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
     static string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuickShot","settings.txt");
     const string run=@"Software\Microsoft\Windows\CurrentVersion\Run";
-    string[] keys={"Alt+A","Alt+S","Alt+P"};
-    string[] actions={"区域截图","滚动截图","固定剪贴板图片"};
+    string[] keys={"Alt+A","Alt+S","Alt+P","Alt+D"};
+    string[] actions={"区域截图","滚动截图","固定剪贴板图片","提取文字"};
     static bool jpg,copy=true,quiet=true;
     NotifyIcon tray=new NotifyIcon();
     W.Window settings;
@@ -25,6 +25,7 @@ class QuickShot:Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length>0 && args[0]=="--test") return Tests.Run(args.Length>1 && args[1]=="--screen");
+        if(args.Length>0 && args[0]=="--ocr-test")return OcrTests.Run();
         bool first;
         mutex=new System.Threading.Mutex(true,@"Local\QuickShotDesktop_v1",out first);
         if(!first){MessageBox.Show("QuickShot 已在运行，请查看系统托盘。");return 0;}
@@ -60,7 +61,7 @@ class QuickShot:Form {
         try{
             if(!fresh){
                 string[] p=File.ReadAllLines(file);
-                if(p.Length>=5){Array.Copy(p,keys,3);jpg=p[3]=="jpg";copy=p[4]=="yes";quiet=p.Length<6||p[5]=="yes";}
+                if(p.Length>=5){Array.Copy(p,keys,3);if(p.Length>=7)keys[3]=p[6];jpg=p[3]=="jpg";copy=p[4]=="yes";quiet=p.Length<6||p[5]=="yes";}
             }else Persist(true);
         }catch(Exception e){Error(e);}
         string fail=Bind();
@@ -74,13 +75,13 @@ class QuickShot:Form {
             if(start)k.SetValue("QuickShot","\""+Application.ExecutablePath+"\" --tray");
             else k.DeleteValue("QuickShot",false);
         }
-        File.WriteAllLines(file,new[]{keys[0],keys[1],keys[2],jpg?"jpg":"png",copy?"yes":"no",quiet?"yes":"no"});
+        File.WriteAllLines(file,new[]{keys[0],keys[1],keys[2],jpg?"jpg":"png",copy?"yes":"no",quiet?"yes":"no",keys[3]});
     }
     string Bind(){
         var menu=new ContextMenuStrip();
         string failed="";
-        for(int i=0;i<3;i++)UnregisterHotKey(Handle,100+i);
-        for(int i=0;i<3;i++){
+        for(int i=0;i<keys.Length;i++)UnregisterHotKey(Handle,100+i);
+        for(int i=0;i<keys.Length;i++){
             int index=i;
             try{
                 Keys k=(Keys)new KeysConverter().ConvertFromString(keys[i]);
@@ -113,7 +114,7 @@ class QuickShot:Form {
         Timer delay=new Timer{Interval=130};
         delay.Tick+=(s,e)=>{
             delay.Dispose();
-            try{Rectangle r=SystemInformation.VirtualScreen;new Editor(Grab(r),r,i==1).Show();}
+            try{Rectangle r=SystemInformation.VirtualScreen;new Editor(Grab(r),r,i==1,i==3).Show();}
             catch(Exception ex){busy=false;Error(ex);}
         };delay.Start();
     }
@@ -127,10 +128,10 @@ class QuickShot:Form {
     }
     void Options(bool testing=false){
         if(settings!=null){settings.Activate();return;}
-        var window=new W.Window{Title="QuickShot  ·  设置",Width=465,SizeToContent=W.SizeToContent.Height,ResizeMode=W.ResizeMode.NoResize,WindowStartupLocation=W.WindowStartupLocation.CenterScreen,FontFamily=new W.Media.FontFamily("Microsoft YaHei UI"),FontSize=14};
+        var window=new W.Window{Title="QuickShot  ·  设置",MaxHeight=W.SystemParameters.WorkArea.Height,Width=465,SizeToContent=W.SizeToContent.Height,ResizeMode=W.ResizeMode.NoResize,WindowStartupLocation=W.WindowStartupLocation.CenterScreen,FontFamily=new W.Media.FontFamily("Microsoft YaHei UI"),FontSize=14};
         settings=window;
         var panel=new C.StackPanel{Margin=new W.Thickness(28)};
-        window.Content=panel;
+        window.Content=new C.ScrollViewer{Content=panel,VerticalScrollBarVisibility=C.ScrollBarVisibility.Auto};
         panel.Children.Add(new C.TextBlock{Text="QuickShot 设置",FontSize=23,FontWeight=W.FontWeights.Bold,Margin=new W.Thickness(0,0,0,18)});
         var auto=new C.CheckBox{Content="登录 Windows 后自动启动",IsChecked=Registry.GetValue(@"HKEY_CURRENT_USER\"+run,"QuickShot",null)!=null};
         var clip=new C.CheckBox{Content="完成时复制到剪贴板（关闭后改为另存为）",IsChecked=copy,Margin=new W.Thickness(0,16,0,14)};
@@ -139,8 +140,8 @@ class QuickShot:Form {
         var format=new C.ComboBox{ItemsSource=new[]{"PNG","JPG"},SelectedIndex=jpg?1:0};
         Row(panel,"默认保存格式",format);
         panel.Children.Add(new C.TextBlock{Text="全局快捷键",FontWeight=W.FontWeights.Bold,Margin=new W.Thickness(0,18,0,4)});
-        C.TextBox[] edits=new C.TextBox[3];
-        for(int i=0;i<3;i++){edits[i]=new C.TextBox{Text=keys[i]};Row(panel,actions[i],edits[i]);}
+        C.TextBox[] edits=new C.TextBox[keys.Length];
+        for(int i=0;i<keys.Length;i++){edits[i]=new C.TextBox{Text=keys[i]};Row(panel,actions[i],edits[i]);}
         panel.Children.Add(new C.TextBlock{Text="输入组合键名称，例如 Ctrl+Shift+A",Foreground=W.Media.Brushes.SlateGray,FontSize=12});
         var ok=new C.Button{Content="保存设置",Background=W.Media.Brushes.RoyalBlue,Foreground=W.Media.Brushes.White,BorderThickness=new W.Thickness(0),Height=40,Margin=new W.Thickness(0,20,0,0)};
         ok.Click+=(s,e)=>{

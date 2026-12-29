@@ -1,6 +1,6 @@
 # QuickShot 快截
 
-Windows 10 / 11 x64 桌面截图工具。使用系统 .NET Framework 4.8、WinForms、GDI+ 和 WPF，无第三方依赖。程序没有网络上传功能。
+Windows 10 / 11 x64 桌面截图工具。使用系统 .NET Framework 4.8、WinForms、GDI+ 和 WPF，文字提取采用内嵌的 PaddleOCR PP-OCRv4 模型和 ONNX Runtime CPU。程序没有网络上传功能。
 
 ## 启动
 
@@ -9,6 +9,14 @@ Windows 10 / 11 x64 桌面截图工具。使用系统 .NET Framework 4.8、WinFo
 - 用户设置保存在 %LOCALAPPDATA%\QuickShot\settings.txt。
 - 自启使用 HKCU\Software\Microsoft\Windows\CurrentVersion\Run 中的 QuickShot 值。卸载前请在设置中取消自启并保存，再从托盘退出，删除程序和上述设置文件。
 - 默认热键冲突时，可左键单击托盘图标截图，在设置里输入 Ctrl+Shift+A 等组合键替换。热键至少包含 Alt、Ctrl、Shift 之一。
+
+## 离线提取文字
+
+按 Alt+D 直接框选，或 Alt+A 截图后点「提取」。使用时会读取选区的合成图像，包括已经添加的打码和标注。右侧放不下时面板会移至左侧或屏幕内，可拖动标题栏。Esc 先关闭面板，再按一次退出截图。Alt+D 可能与浏览器地址栏快捷键冲突，可在托盘设置里改为 Ctrl+Shift+D。旧版快捷键及自启设置在升级时保留。
+
+结果可编辑，支持保留换行、合并换行、复制选中、复制全部、Ctrl+C 和 Ctrl+S 导出 UTF-8 TXT。合并视图允许单独编辑，再次修改原始换行文本会重新生成合并内容。适合水平中英文、数字和常见符号。大小写、空格、倾斜文字、多列排版和跨分块的长行可能有误，请核对重要字段。关闭面板不保存内容。
+
+目标环境为 Windows 10/11 x64、.NET Framework 4.8 和 Microsoft VC++ 2015–2022 x64 运行库。无须 Python、独显或 Windows OCR 语言包。32 位和原生 ARM64 未提供。程序首次使用 OCR 时在 %LOCALAPPDATA%\QuickShot\ocr-1.20.1-x64 释放并验证本机 DLL，模型从 EXE 读取。若提示缺少组件，在离线包内运行 VC_redist.x64.exe，或从 https://aka.ms/vs/17/release/vc_redist.x64.exe 获取。受管电脑可能限制从用户目录加载 DLL，请联系管理员。卸载时可以一并删除该缓存目录。
 
 ## 使用
 
@@ -47,3 +55,5 @@ $p.ExitCode
 ~~~
 
 0 表示通过。传入 --test --screen 还会执行桌面接口检查，包括读取左上角一个像素、临时注册并释放测试热键、创建透明设置窗口。测试不启用自启，不写剪贴板。失败详情写入当前目录的 test-error.log。
+
+项目的 vendor 目录包含固定版本模型和 x64 运行库，来源及许可见 licenses。编译不需要联网。传入 --ocr-test 可用合成的浅色与深色中英文样本验证 OCR、面板和 TXT 导出，测试目录应可写。识别样例日志输出在 ocr-test.log，面板预览在 bin/ocr-panel.png。

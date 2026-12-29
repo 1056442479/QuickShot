@@ -64,7 +64,7 @@ partial class Editor{
         Action(7);if(marks.Count!=3)throw new Exception("redo");
         using(var b=new Bitmap(1100,640))using(var g=Graphics.FromImage(b)){
             OnPaint(new System.Windows.Forms.PaintEventArgs(g,ClientRectangle));
-            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=21)throw new Exception("buttons");
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=22)throw new Exception("buttons");
         }
                 using(var r=Result()){
             if(r.Size!=area.Size||r.GetPixel(90,190).R<200||r.GetPixel(90,190).G>120)throw new Exception("crop");

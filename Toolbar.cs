@@ -7,7 +7,7 @@ using System.Collections.Generic;
 partial class Editor{
     static Color blue=Color.FromArgb(32,108,245),ink=Color.FromArgb(31,44,67);
     static Color[] colors={Color.FromArgb(255,76,99),Color.FromArgb(255,183,49),Color.FromArgb(36,216,126),Color.FromArgb(0,151,255),Color.White,Color.FromArgb(153,153,153),Color.Black,Color.MediumPurple};
-    string[] names={"矩形、椭圆、直线","椭圆","箭头","画笔","文字","马赛克","撤销 Ctrl+Z","重做 Ctrl+Y","固定贴图","滚动截图","保存 Ctrl+S","取消 Esc","完成 Enter","水印","序号"};
+    string[] names={"矩形、椭圆、直线","椭圆","箭头","画笔","文字","马赛克","撤销 Ctrl+Z","重做 Ctrl+Y","固定贴图","滚动截图","保存 Ctrl+S","取消 Esc","完成 Enter","水印","序号","","","","提取文字 OCR"};
     Dictionary<int,Rectangle> buttons=new Dictionary<int,Rectangle>();
     ToolTip tip=new ToolTip{InitialDelay=300,ReshowDelay=80};
     int hover=-1;
@@ -40,6 +40,7 @@ partial class Editor{
         using(var p=new Pen(c,1.9f))using(var b=new SolidBrush(c)){
             p.StartCap=p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;
             switch(id){
+                case 18:for(int i=0;i<4;i++){int a=i%2==0?0:18,d=i<2?0:18;g.DrawLine(p,a,d,a+(a==0?5:-5),d);g.DrawLine(p,a,d,a,d+(d==0?5:-5));}g.DrawLine(p,4,14,9,4);g.DrawLine(p,9,4,14,14);g.DrawLine(p,6,11,12,11);break;
                 case 14:g.DrawEllipse(p,0,0,18,18);g.DrawLine(p,7,6,10,4);g.DrawLine(p,10,4,10,14);break;
                 case 13:g.DrawLine(p,1,8,8,1);g.DrawLine(p,1,17,17,1);g.DrawLine(p,10,17,17,10);break;
                 case 0:g.DrawRectangle(p,0,0,13,13);g.FillEllipse(Brushes.White,8,7,12,12);g.DrawEllipse(p,8,7,12,12);break;
@@ -57,7 +58,7 @@ partial class Editor{
             }
         }
         g.Restore(st);
-        if(r.Width>50)Label(g,id==8?"固定":id==9?"滚动":"完成",new Rectangle(r.X+33,r.Y,39,r.Height),c,14);
+        if(r.Width>50)Label(g,id==8?"固定":id==9?"滚动":id==18?"提取":"完成",new Rectangle(r.X+33,r.Y,39,r.Height),c,14);
     }
     void Toolbar(Graphics g){
         buttons.Clear();
@@ -65,16 +66,17 @@ partial class Editor{
         if(area.IsEmpty)return;
         Rectangle monitor=Screen.FromPoint(PointToScreen(new Point(area.Right-1,area.Bottom-1))).Bounds;
         monitor.Offset(-screen.X,-screen.Y);
-        int width=752;
+        bool compact=monitor.Width<830;
+        int width=compact?795:830;
         int x=Math.Max(monitor.Left,Math.Min(area.Right-width,monitor.Right-width));
         int y=area.Bottom+13;
         const int room=186; // Reserve both palette rows so switching tools never moves the bar.
         bool above=y+room>monitor.Bottom&&area.Top-room-45>=monitor.Top;
         if(above)y=area.Top-101;else y=Math.Min(y,monitor.Bottom-room);
         bar=new Rectangle(x,y,width,52);if(g!=null)PanelBox(g,bar);int a=x+7,sel=x;
-        foreach(int i in new[]{0,2,3,4,14,5,13,6,7,8,9,10,11,12}){
+        foreach(int i in new[]{0,2,3,4,14,5,13,6,7,8,9,18,10,11,12}){
             if(i==6||i==8||i==11){if(g!=null)g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}
-            var r=new Rectangle(a,y+7,i==8||i==9||i==12?77:42,38);
+            var r=new Rectangle(a,y+7,i==8||i==9||i==12||i==18&&!compact?77:42,38);
             buttons[i]=r;
             bool active=i==0&&(tool==1||tool==11)||i==14&&tool==NumberTool||i==13&&tool==WaterTool||i<6&&(i==tool||i==5&&tool==6);
             if(active)sel=a;

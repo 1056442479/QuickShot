@@ -17,7 +17,8 @@ partial class Editor:Form {
     int resize=-1,tool=-1,weight=3,hue=0,edit=-1;
     TextBox input;
     Mark writing;
-    public Editor(Bitmap b,Rectangle bounds,bool scroll){
+    public Editor(Bitmap b,Rectangle bounds,bool scroll,bool ocr=false){
+        ocrFirst=ocr;
         source=b;screen=bounds;scrollFirst=scroll;
         Text="QuickShot  ·  区域截图";FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.Manual;Bounds=bounds;
@@ -37,7 +38,7 @@ partial class Editor:Form {
 
         if(area.Width<1||area.Height<1){
             Point pt=PointToClient(Cursor.Position);
-            Badge(g,scrollFirst?"滚动截图   ·   框选可滚动内容，避开固定栏":"拖动框选   ·   Ctrl + A 全屏   ·   Esc 取消",pt.X+17,pt.Y+19);
+            Badge(g,ocrFirst?"提取文字   ·   拖动框选文字区域":scrollFirst?"滚动截图   ·   框选可滚动内容，避开固定栏":"拖动框选   ·   Ctrl + A 全屏   ·   Esc 取消",pt.X+17,pt.Y+19);
             return;
         }
         if(shadow)FrameStyle.Shadow(g,area,Radius);
@@ -237,6 +238,7 @@ partial class Editor:Form {
         }
         if(area.Width<3||area.Height<3)area=Rectangle.Empty;
         Invalidate();
+        if(ocrFirst&&!area.IsEmpty){ocrFirst=false;ExtractText();return;}
         if(scrollFirst&&!area.IsEmpty){scrollFirst=false;Action(9);}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
@@ -277,6 +279,7 @@ partial class Editor:Form {
         return result;
     }
     void Action(int i){
+        if(i==18){ExtractText();return;}
         if(i>=30&&i<=35){MaskAction(i);return;}
         if(i<=7||i==13||i==14)activeMask=null;
         if(i==14){selected=null;tool=tool==NumberTool?-1:NumberTool;Invalidate();return;}
