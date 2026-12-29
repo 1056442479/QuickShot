@@ -23,16 +23,16 @@ partial class Editor {
             PanelBox(g,panel);
             Box(g,picker,showColors||hover==40?Color.FromArgb(233,235,238):Color.WhiteSmoke,10);
             Label(g,"A",new Rectangle(x+21,top+10,27,27),ink,20);
-            Box(g,new Rectangle(x+25,top+36,20,3),textColor,2);
+            Box(g,new Rectangle(x+25,top+36,20,3),PanelColor,2);
             using(var p=new Pen(ink,1.5f))g.DrawLines(p,new[]{new Point(x+51,top+24),new Point(x+55,top+28),new Point(x+59,top+24)});
             g.DrawLine(Pens.Gainsboro,x+84,top+16,x+84,top+38);
             Label(g,"大小",new Rectangle(x+91,top,42,54),ink,15);
             Box(g,track,Color.FromArgb(229,231,235),6);
-            int pos=track.X+(int)Math.Round((textSize-minSize)*track.Width/(double)(maxSize-minSize));
+            int pos=track.X+(int)Math.Round((PanelSize-minSize)*track.Width/(double)(maxSize-minSize));
             g.FillEllipse(Brushes.Gainsboro,pos-10,top+18,21,21);
             g.FillEllipse(Brushes.White,pos-10,top+17,20,20);
             g.DrawEllipse(Pens.Gainsboro,pos-10,top+17,20,20);
-            Label(g,textSize.ToString(),new Rectangle(x+279,top,34,54),ink,15);
+            Label(g,PanelSize.ToString(),new Rectangle(x+279,top,34,54),ink,15);
             if(showColors)PanelBox(g,tray);
         }
         if(!showColors)return;
@@ -40,7 +40,7 @@ partial class Editor {
             var r=new Rectangle(x+14+40*i,tray.Y+10,32,32);
             buttons[50+i]=r;
             if(g==null)continue;
-            if(swatches[i]==textColor||hover==50+i)Box(g,r,Color.FromArgb(230,233,238),9);
+            if(swatches[i]==PanelColor||hover==50+i)Box(g,r,Color.FromArgb(230,233,238),9);
             var tile=Rectangle.Inflate(r,-6,-6);
             Box(g,tile,swatches[i],4);
             if(swatches[i]==Color.White)g.DrawRectangle(Pens.Silver,tile);
@@ -50,10 +50,15 @@ partial class Editor {
         var track=Rectangle.Inflate(buttons[41],-10,-14);
         int n=minSize+(int)Math.Round((maxSize-minSize)*(x-track.X)/(double)track.Width);
         n=Math.Max(minSize,Math.Min(maxSize,n));
-        if(n!=textSize){textSize=n;ApplyTextStyle();}
+        if(n!=PanelSize){PanelSize=n;ApplyTextStyle();}
     }
     void ApplyTextStyle(){
-        if(input!=null){
+        if(tool==NumberTool){
+            if(selected!=null&&selected.tool==NumberTool){
+                selected.fontSize=numberSize;selected.color=numberColor;
+                PositionNumber(selected.a);redo.Clear();
+            }
+        }else if(input!=null){
             if(input.Font.Size!=textSize){
                 var old=input.Font;
                 input.Font=Mark.TextFont(textSize);

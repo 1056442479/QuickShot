@@ -115,7 +115,7 @@ partial class Editor:Form {
         if(id==40||id>=50){
             Capture=false;
             if(id==40)showColors=!showColors;
-            else{textColor=swatches[id-50];showColors=false;ApplyTextStyle();}
+            else{PanelColor=swatches[id-50];showColors=false;ApplyTextStyle();}
             if(input!=null)input.Focus();
             Invalidate();return;
         }
@@ -123,6 +123,7 @@ partial class Editor:Form {
         bool wasTyping=input!=null;
         EndText(false);
         if(id>=0){Capture=false;Action(id);return;}
+        if(tool==NumberTool&&area.Contains(e.Location)&&HandleAt(e.Location)<0){BeginNumber(e.Location);return;}
         int index=TextAt(e.Location);
         if(index>=0){
             if(e.Clicks>=2){Capture=false;Type(marks[index].a,index);}
@@ -158,7 +159,7 @@ partial class Editor:Form {
         }
         if(!dragging||e.Button!=MouseButtons.Left){
             int hit=Hit(e.Location),h=HandleAt(e.Location);
-            Cursor=hit>=0?Cursors.Hand:TextAt(e.Location)>=0?Cursors.SizeAll:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
+            Cursor=hit>=0?Cursors.Hand:(NumberAt(e.Location)!=null||TextAt(e.Location)>=0)?Cursors.SizeAll:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
             if(hit!=hover){hover=hit;tip.SetToolTip(this,hit>=0&&hit<names.Length?names[hit]:"");Invalidate();}
             if(area.IsEmpty)Invalidate();return;
         }
@@ -172,7 +173,7 @@ partial class Editor:Form {
             draft.points.Add(p);
         }else if(moving){
             Point q=new Point(Math.Max(0,Math.Min(Width-prior.Width,prior.X+p.X-anchor.X)),Math.Max(0,Math.Min(Height-prior.Height,prior.Y+p.Y-anchor.Y)));
-            if(edit>=0)PositionText(q,prior.Size);else area.Location=q;
+            if(tool==NumberTool)PositionNumber(q);else if(edit>=0)PositionText(q,prior.Size);else area.Location=q;
         }else{
             int x=anchor.X,y=anchor.Y,u=p.X,v=p.Y;
             if(resize>=0){
@@ -232,6 +233,7 @@ partial class Editor:Form {
         return result;
     }
     void Action(int i){
+        if(i==14){selected=null;tool=tool==NumberTool?-1:NumberTool;Invalidate();return;}
         if(i==13){OpenWater();return;}
         if(i<=7)selected=null;
         if(i<6)tool=tool==i||(i==5&&tool==6)?-1:i;

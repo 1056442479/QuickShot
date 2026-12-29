@@ -28,6 +28,10 @@ partial class Editor {
     }
     void DrawSelection(Graphics g){
         if(selected==null||input!=null)return;
+        if(selected.tool==NumberTool){
+            using(var outline=new Pen(blue,1){DashStyle=DashStyle.Dash})g.DrawEllipse(outline,Rectangle.Inflate(selected.Circle,3,3));
+            return;
+        }
         var box=Rectangle.Inflate(TextBounds(selected),3,2);
         using(var p=new Pen(blue,1){DashStyle=DashStyle.Dash})g.DrawRectangle(p,box);
     }

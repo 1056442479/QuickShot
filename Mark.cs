@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Collections.Generic;
-class Mark {
+partial class Mark {
     public int tool,width,fontSize=18;
     public Color color;
     public Point a,b;
@@ -17,6 +17,7 @@ class Mark {
     public static Font TextFont(int size){return new Font("Microsoft YaHei UI",size,FontStyle.Regular,GraphicsUnit.Pixel);}
     public Font Font(){return TextFont(fontSize);}
     public void Draw(Graphics g,Bitmap source){
+        if(tool==8){DrawNumber(g);return;}
         var r=Bounds;
         using(var p=new Pen(color,width))using(var brush=new SolidBrush(color)){
             p.StartCap=p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;

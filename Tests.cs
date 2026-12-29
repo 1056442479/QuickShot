@@ -47,7 +47,7 @@ partial class Editor{
         Action(7);if(marks.Count!=3)throw new Exception("redo");
         using(var b=new Bitmap(1100,640))using(var g=Graphics.FromImage(b)){
             OnPaint(new System.Windows.Forms.PaintEventArgs(g,ClientRectangle));
-            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=25)throw new Exception("buttons");
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=26)throw new Exception("buttons");
         }
                 using(var r=Result()){
             if(r.Size!=area.Size||r.GetPixel(90,190).R<200||r.GetPixel(90,190).G>120)throw new Exception("crop");
@@ -186,6 +186,36 @@ partial class Editor{
         if(Watermark.text!="内部资料")throw new Exception("watermark cancel");
         Action(13);waterInput.Clear();CloseWater(false);
         if(Watermark.text!="")throw new Exception("watermark clear");
+        marks.Clear();redo.Clear();Toolbar(null);
+        var numberButton=buttons[14];
+        var toggle=new MouseEventArgs(MouseButtons.Left,1,numberButton.X+10,numberButton.Y+10,0);
+        OnMouseDown(toggle);OnMouseUp(toggle);
+        if(tool!=NumberTool||PanelSize!=24)throw new Exception("number button");
+        Point[] positions={new Point(195,245),new Point(380,325),new Point(535,235),new Point(710,190),new Point(800,310)};
+        for(int k=0;k<10;k++){
+            Point pt=k<5?positions[k]:new Point(205+(k-5)*140,388);
+            var ev=new MouseEventArgs(MouseButtons.Left,1,pt.X,pt.Y,0);
+            OnMouseDown(ev);OnMouseUp(ev);
+            if(marks.Count!=k+1||marks[k].text!=(k+1).ToString())throw new Exception("sequence");
+        }
+        var first=new MouseEventArgs(MouseButtons.Left,1,195,245,0);
+        var dest=new MouseEventArgs(MouseButtons.Left,1,240,255,0);
+        OnMouseDown(first);OnMouseMove(dest);OnMouseUp(dest);
+        if(marks.Count!=10||marks[0].a!=dest.Location||area!=original)throw new Exception("move number");
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            OnPaint(new PaintEventArgs(g,ClientRectangle));
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/numbers.png",ImageFormat.Png);
+        }
+        using(var result=Result()){
+            if(result.GetPixel(127,175).G>120)throw new Exception("number export");
+        }
+        int previousTextSize=textSize;
+        PanelColor=swatches[3];PanelSize=32;ApplyTextStyle();
+        if(marks[0].fontSize!=32||marks[0].color!=swatches[3]||marks[1].fontSize!=24||textSize!=previousTextSize)throw new Exception("number style");
+        Action(6);Action(7);Action(6);
+        var again=new MouseEventArgs(MouseButtons.Left,1,920,200,0);
+        OnMouseDown(again);OnMouseUp(again);
+        if(marks.Count!=10||marks[9].text!="10"||redo.Count!=0)throw new Exception("number after undo");
         source.Dispose();tip.Dispose();
     }
 }
