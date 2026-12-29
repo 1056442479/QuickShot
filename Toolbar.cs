@@ -11,7 +11,12 @@ partial class Editor{
     Dictionary<int,Rectangle> buttons=new Dictionary<int,Rectangle>();
     ToolTip tip=new ToolTip{InitialDelay=300,ReshowDelay=80};
     int hover=-1;
-    int Hit(Point p){foreach(var kv in buttons)if(kv.Value.Contains(p))return kv.Key;return -1;}
+    Rectangle bar,palette;
+    int Hit(Point p){
+        if(area.IsEmpty||dragging)return -1;
+        foreach(var kv in buttons)if(kv.Value.Contains(p))return kv.Key;
+        return bar.Contains(p)||palette.Contains(p)?-2:-1;
+    }
     void Box(Graphics g,Rectangle r,Color color,int d){
         using(var b=new SolidBrush(color))using(var path=Mark.Round(r,d))g.FillPath(b,path);
     }
@@ -53,6 +58,9 @@ partial class Editor{
         if(r.Width>50)Label(g,id==8?"固定":id==9?"滚动":"完成",new Rectangle(r.X+33,r.Y,39,r.Height),c,14);
     }
     void Toolbar(Graphics g){
+        buttons.Clear();
+        bar=palette=Rectangle.Empty;
+        if(area.IsEmpty)return;
         Rectangle monitor=Screen.FromPoint(PointToScreen(new Point(area.Right-1,area.Bottom-1))).Bounds;
         monitor.Offset(-screen.X,-screen.Y);
         int width=709;
@@ -60,13 +68,14 @@ partial class Editor{
         int y=area.Bottom+13;
         bool above=y+116>monitor.Bottom&&area.Top-127>=monitor.Top;
         if(above)y=area.Top-65;else y=Math.Min(y,monitor.Bottom-116);
-        PanelBox(g,new Rectangle(x,y,width,52));int a=x+7,sel=x;
+        bar=new Rectangle(x,y,width,52);if(g!=null)PanelBox(g,bar);int a=x+7,sel=x;
         for(int i=0;i<13;i++){
-            if(i==6||i==8||i==11){g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}
+            if(i==6||i==8||i==11){if(g!=null)g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}
             var r=new Rectangle(a,y+7,i==8||i==9||i==12?77:42,38);
             buttons[i]=r;
             bool active=i<6&&(i==tool||i==5&&tool==6);
             if(active)sel=a;
+            if(g==null){a+=r.Width+1;continue;}
             if(active||hover==i||i==12)Box(g,r,i==12?blue:Color.AliceBlue,13);
             IconDraw(g,i,r,i==12?Color.White:(i==6&&marks.Count==0||i==7&&redo.Count==0)?Color.LightGray:active||hover==i?blue:ink);
             a+=r.Width+1;
@@ -74,24 +83,22 @@ partial class Editor{
         if(tool<0)return;
         int pw=tool>=5?240:384;
         int left=Math.Min(sel,monitor.Right-pw),top=above?y-56:y+62;
-        PanelBox(g,new Rectangle(left,top,pw,46));
+        palette=new Rectangle(left,top,pw,46);if(g!=null)PanelBox(g,palette);
         for(int i=0;i<3;i++){
-            int w=new[]{2,3,6}[i];Rectangle r=new Rectangle(left+6+i*33,top+7,30,32);buttons[15+i]=r;
+            int w=new[]{2,3,6}[i];Rectangle r=new Rectangle(left+6+i*33,top+7,30,32);buttons[15+i]=r;if(g==null)continue;
             if(w==weight)Box(g,r,Color.AliceBlue,12);
             if(tool==4)Label(g,(14+3*w).ToString(),r,w==weight?blue:ink,14);
             else g.FillEllipse(w==weight?Brushes.DodgerBlue:Brushes.MidnightBlue,r.X+15-w,r.Y+16-w,w*2,w*2);
         }
-        g.DrawLine(Pens.Gainsboro,left+110,top+10,left+110,top+36);
+        if(g!=null)g.DrawLine(Pens.Gainsboro,left+110,top+10,left+110,top+36);
         if(tool>=5){
-            for(int i=0;i<2;i++){var r=new Rectangle(left+116+i*57,top+7,55,32);buttons[30+i]=r;
+            for(int i=0;i<2;i++){var r=new Rectangle(left+116+i*57,top+7,55,32);buttons[30+i]=r;if(g==null)continue;
                 if(tool==5+i)Box(g,r,Color.AliceBlue,12);Label(g,i==0?"框选":"涂抹",r,tool==5+i?blue:ink,14);}
         }else for(int i=0;i<colors.Length;i++){
-            int cx=left+135+i*33,cy=top+23;buttons[20+i]=new Rectangle(cx-15,cy-15,30,30);
+            int cx=left+135+i*33,cy=top+23;buttons[20+i]=new Rectangle(cx-15,cy-15,30,30);if(g==null)continue;
             using(var brush=new SolidBrush(colors[i]))g.FillEllipse(brush,cx-9,cy-9,18,18);
             if(i==7)g.DrawEllipse(Pens.Silver,cx-9,cy-9,18,18);
             if(i==hue)using(var pen=new Pen(i==7?Color.SlateGray:colors[i],2))g.DrawEllipse(pen,cx-12,cy-12,24,24);
         }
     }
 }
-
-

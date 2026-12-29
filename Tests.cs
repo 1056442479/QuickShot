@@ -1,3 +1,4 @@
+using System.Windows.Forms;
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -54,11 +55,37 @@ partial class Editor{
                 r.Save(stream,fmt);stream.Position=0;using(var sample=Image.FromStream(stream))if(sample.Size!=area.Size)throw new Exception("codec");
             }
         }
+        var original=area;
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            var paint=new PaintEventArgs(g,ClientRectangle);
+            foreach(int id in new[]{0,17,22,4,5,31,2,6,7}){
+                OnPaint(paint);
+                var r=buttons[id];
+                var click=new MouseEventArgs(MouseButtons.Left,1,r.X+10,r.Y+10,0);
+                // WinForms takes capture before dispatching the mouse press.
+                Capture=true;
+                OnPaint(paint);
+                OnMouseDown(click);OnMouseUp(click);
+                if(area!=original||marks.Count!=(id==6?2:3))throw new Exception("selection lost at button "+id);
+                if((id<6&&tool!=id)||(id==17&&weight!=6)||(id==22&&hue!=2)||(id==31&&tool!=6))
+                    throw new Exception("button ignored "+id);
+            }
+            OnPaint(paint);
+            var gap=buttons[6];
+            var blank=new MouseEventArgs(MouseButtons.Left,1,gap.X-5,gap.Y+9,0);
+            OnMouseDown(blank);OnMouseUp(blank);
+            if(area!=original||marks.Count!=3||tool!=2)throw new Exception("toolbar gap");
+            var outside=new MouseEventArgs(MouseButtons.Left,1,20,15,0);
+            OnMouseDown(outside);OnMouseUp(outside);
+            if(area!=original||marks.Count!=3)throw new Exception("outside click");
+            var start=new MouseEventArgs(MouseButtons.Left,1,150,200,0);
+            var end=new MouseEventArgs(MouseButtons.Left,1,260,240,0);
+            OnMouseDown(start);OnMouseMove(end);OnMouseUp(end);
+            if(area!=original||marks.Count!=4||marks[3].tool!=2||marks[3].width!=6||marks[3].color!=colors[2])
+                throw new Exception("draw after toolbar change");
+            Action(6);
+        }
         source.Dispose();tip.Dispose();
     }
 }
-
-
-
-
 

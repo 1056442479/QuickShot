@@ -11,7 +11,7 @@ partial class Editor:Form {
     Stack<Mark> redo=new Stack<Mark>();
     Mark draft;
     Point anchor;
-    bool moving,scrollFirst;
+    bool moving,scrollFirst,dragging,pendingSelection;
     int resize=-1,tool=-1,weight=3,hue=0,edit=-1;
     TextBox input;
     Mark writing;
@@ -32,7 +32,7 @@ partial class Editor:Form {
         if(!area.IsEmpty)g.ExcludeClip(area);
         using(var shade=new SolidBrush(Color.FromArgb(145,14,23,40)))g.FillRectangle(shade,ClientRectangle);
         g.Restore(state);
-        buttons.Clear();
+
         if(area.Width<1||area.Height<1){
             Point pt=PointToClient(Cursor.Position);
             Badge(g,scrollFirst?"滚动截图   ·   框选可滚动内容，避开固定栏":"拖动框选   ·   Ctrl + A 全屏   ·   Esc 取消",pt.X+17,pt.Y+19);
@@ -46,7 +46,7 @@ partial class Editor:Form {
             g.DrawRectangle(Pens.DodgerBlue,q.X-4,q.Y-4,8,8);
         }
         Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
-        if(!Capture)Toolbar(g);
+        if(!dragging)Toolbar(g);
     }
     void PaintMarks(Graphics g){foreach(var m in marks)if(m!=writing)m.Draw(g,source);if(draft!=null)draft.Draw(g,source);}
     Point[] Handles(){
@@ -78,7 +78,11 @@ partial class Editor:Form {
         base.OnMouseDown(e);
         if(e.Button==MouseButtons.Right){Capture=false;if(input!=null)EndText(true);else if(tool!=-1){tool=-1;Invalidate();}else Close();return;}
         EndText(false);tip.Hide(this);
+        if(e.Button!=MouseButtons.Left)return;
+        // Recalculate hit regions even if no paint occurred after the last action.
+        Toolbar(null);
         int id=Hit(e.Location);
+        if(id==-2){Capture=false;return;}
         if(id>=0){Capture=false;Action(id);return;}
         if(e.Clicks==2&&area.Contains(e.Location)){Action(12);return;}
         anchor=e.Location;prior=area;resize=HandleAt(anchor);moving=false;
@@ -88,7 +92,7 @@ partial class Editor:Form {
                     Mark m=marks[i];if(m.tool!=4)continue;
                     using(var f=m.Font())if(new Rectangle(m.a,TextRenderer.MeasureText(m.text,f)).Contains(anchor)){
                         if(tool==4){Capture=false;Type(m.a,i);return;}
-                        edit=i;prior=new Rectangle(m.a,Size.Empty);moving=true;Capture=true;return;
+                        edit=i;prior=new Rectangle(m.a,Size.Empty);moving=true;dragging=true;Capture=true;return;
                     }
                 }
             }
@@ -98,12 +102,22 @@ partial class Editor:Form {
                 draft=new Mark{a=anchor,b=anchor,tool=tool,width=weight,color=colors[hue]};
                 draft.points.Add(anchor);
             }
-        }else if(resize<0){area=Rectangle.Empty;tool=-1;marks.Clear();redo.Clear();}
+        }else if(resize<0&&!area.IsEmpty){
+            pendingSelection=true;
+            Capture=true;
+            return;
+        }
+        dragging=true;
         Capture=true;Invalidate();
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
-        if(!Capture||e.Button!=MouseButtons.Left){
+        if(pendingSelection&&e.Button==MouseButtons.Left){
+            if(Math.Abs(e.X-anchor.X)<4||Math.Abs(e.Y-anchor.Y)<4)return;
+            pendingSelection=false;
+            dragging=true;tool=-1;marks.Clear();redo.Clear();
+        }
+        if(!dragging||e.Button!=MouseButtons.Left){
             int hit=Hit(e.Location),h=HandleAt(e.Location);
             Cursor=hit>=0?Cursors.Hand:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
             if(hit!=hover){hover=hit;tip.SetToolTip(this,hit>=0&&hit<names.Length?names[hit]:"");Invalidate();}
@@ -133,7 +147,11 @@ partial class Editor:Form {
         Invalidate();
     }
     protected override void OnMouseUp(MouseEventArgs e){
-        base.OnMouseUp(e);Capture=false;moving=false;resize=-1;
+        base.OnMouseUp(e);
+        if(e.Button!=MouseButtons.Left)return;
+        pendingSelection=false;
+        if(!dragging)return;
+        dragging=false;Capture=false;moving=false;resize=-1;
         if(draft!=null){if(draft.a!=draft.b||tool==6||tool==3)Commit(draft);draft=null;}
         if(area.Width<3||area.Height<3)area=Rectangle.Empty;
         Invalidate();
@@ -183,5 +201,3 @@ partial class Editor:Form {
         Invalidate();
     }
 }
-
-
