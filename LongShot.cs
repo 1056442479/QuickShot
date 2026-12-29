@@ -173,6 +173,12 @@ partial class LongShot:Form {
     [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint flags,uint key);
     [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
+    [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
+    [DllImport("user32.dll")]static extern bool PostMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
+    readonly bool fullScreen;
+    readonly Rectangle sourceArea;
     readonly Timer timer=new Timer{Interval=110};
     Stitcher join=new Stitcher();
     readonly Rectangle region;
@@ -224,7 +230,11 @@ partial class LongShot:Form {
             if(excluded||!Visible)return QuickShot.Grab(area);
             Hide();
             try{DwmFlush();return QuickShot.Grab(area);}
-            finally{Show();}
+            finally{
+                Show();
+                var owner=Owner as LongShot;
+                if(owner!=null&&GetForegroundWindow()==Handle)owner.RestorePage();
+            }
         }
     }
     string message="在选区内上下滚动";
@@ -239,6 +249,7 @@ partial class LongShot:Form {
             r.Height=monitor.Bottom-50-r.Top;
             message="已为工具栏预留底部空间";
         }
+        fullScreen=r.Left==monitor.Left&&r.Right==monitor.Right&&r.Top==monitor.Top&&r.Bottom==monitor.Bottom-50;
         region=r;center=new Point(r.X+r.Width/2,r.Y+r.Height/2);
         watermark=stamp;cornerRadius=radius;addShadow=shadow;
         FormBorderStyle=FormBorderStyle.None;TopMost=true;StartPosition=FormStartPosition.Manual;
@@ -247,6 +258,7 @@ partial class LongShot:Form {
         Font=new Font("Microsoft YaHei UI",14,GraphicsUnit.Pixel);
         Bounds=fixture??SystemInformation.VirtualScreen;
         hole=r;hole.Offset(-Left,-Top);
+        sourceArea=hole;
         var cut=new Region(ClientRectangle);cut.Exclude(hole);Region=cut;
         var m=monitor;m.Offset(-Left,-Top);
         int left=hole.Left-m.Left,right=m.Right-hole.Right;
@@ -273,6 +285,16 @@ partial class LongShot:Form {
             var candidate=new Rectangle(controls.Left-270,controls.Top,264,40);
             if(m.Contains(candidate)&&!candidate.IntersectsWith(preview))info=candidate;
         }
+        // A full-monitor window can intercept wheel routing even with a
+        // transparent client region. Keep only the strip below the capture.
+        if(fullScreen){
+            int dy=hole.Bottom,dx=hole.Left;
+            Region=null;
+            Bounds=new Rectangle(r.Left,r.Bottom,r.Width,monitor.Bottom-r.Bottom);
+            controls.Offset(-dx,-dy);
+            if(!info.IsEmpty)info.Offset(-dx,-dy);
+            hole.Offset(-dx,-dy);
+        }
         if(!controls.IsEmpty){
             up=Add("↑",0,35,()=>Auto(120));
             down=Add("↓",35,35,()=>Auto(-120));
@@ -285,18 +307,34 @@ partial class LongShot:Form {
         timer.Tick+=(s,e)=>TickFrame();
         Shown+=(s,e)=>{
             RegisterHotKey(Handle,401,0x4000,27);
+            if(fullScreen&&(firstWheel==0||!region.Contains(Cursor.Position)))Cursor.Position=center;
             RefreshPreview();timer.Start();
         };
     }
     public bool CanShow {get{return !controls.IsEmpty&&!controls.IntersectsWith(hole);}}
     public void Seed(Bitmap screen,int wheel){
-        background=(Bitmap)screen.Clone();
+        background=fullScreen?screen.Clone(new Rectangle(sourceArea.Left,sourceArea.Bottom,Width,Height),PixelFormat.Format32bppRgb):(Bitmap)screen.Clone();
         using(var g=Graphics.FromImage(background))
         using(var shade=new SolidBrush(Color.FromArgb(153,0,0,0)))g.FillRectangle(shade,ClientRectangle);
-        using(var b=screen.Clone(hole,PixelFormat.Format32bppRgb))join.Add(b);
+        using(var b=screen.Clone(sourceArea,PixelFormat.Format32bppRgb))join.Add(b);
         firstWheel=wheel;
     }
+    protected override CreateParams CreateParams{
+        get{var p=base.CreateParams;if(fullScreen)p.ExStyle|=0x08000000;return p;}
+    }
+    void RestorePage(){
+        IntPtr root=GetAncestor(WindowFromPoint(center),2);
+        if(root!=IntPtr.Zero&&root!=Handle&&GetForegroundWindow()!=root)SetForegroundWindow(root);
+    }
     protected override void WndProc(ref Message m){
+        if(fullScreen&&m.Msg==0x20A&&ModifierKeys==Keys.None){
+            // A wheel over the status strip has no underlying page there.
+            var dest=WindowFromPoint(center);
+            if(dest!=IntPtr.Zero&&GetAncestor(dest,2)!=Handle){
+                PostMessage(dest,m.Msg,m.WParam,new IntPtr((center.Y<<16)|(center.X&65535)));
+                m.Result=IntPtr.Zero;return;
+            }
+        }
         if(m.Msg==0x21){m.Result=new IntPtr(3);return;}
         if(m.Msg==0x312&&m.WParam.ToInt32()==401){Close();return;}
         base.WndProc(ref m);
@@ -341,7 +379,11 @@ partial class LongShot:Form {
         if(!floatingBounds.IsEmpty&&join.height>0&&Visible){
             if(floating==null)floating=new FloatingPreview(floatingBounds);
             floating.UpdateImage(join);
-            if(!floating.Visible)floating.Show(this);
+            if(!floating.Visible){
+                floating.Show(this);
+                // WinForms can activate an owned preview despite WS_EX_NOACTIVATE.
+                if(fullScreen||GetForegroundWindow()==floating.Handle)RestorePage();
+            }
         }
         if(!preview.IsEmpty)Invalidate(Rectangle.Inflate(preview,3,3));
         if(!info.IsEmpty)Invalidate(info);

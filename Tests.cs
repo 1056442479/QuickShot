@@ -457,6 +457,42 @@ partial class Editor{
 }
 
 partial class LongShot {
+    // Exercise the same automatic wheel path against a real Win32 list.
+    public static void TestFullScroll(){
+        var bounds=Screen.PrimaryScreen.Bounds;
+        var previous=Cursor.Position;
+        using(var host=new Form{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=bounds,TopMost=true,ShowInTaskbar=false})
+        using(var list=new ListBox{Dock=DockStyle.Fill,IntegralHeight=false,Font=new Font("Segoe UI",15)})
+        using(var sc=new LongShot(bounds,null,0,false,bounds)){
+            try{
+                host.Controls.Add(list);
+                for(int i=0;i<500;i++)list.Items.Add(i+"    "+new string((char)(65+i%26),12+i%45));
+                host.Show();list.Focus();list.TopIndex=150;host.Refresh();
+                Application.DoEvents();System.Threading.Thread.Sleep(150);
+                if(WindowFromPoint(sc.center)!=list.Handle)throw new Exception("test list obscured");
+                Cursor.Position=sc.center;
+                using(var screen=QuickShot.Grab(bounds))sc.Seed(screen,-120);
+                sc.Show();Application.DoEvents();sc.timer.Stop();
+                if(!sc.fullScreen||sc.Bounds.IntersectsWith(sc.region)||sc.floating==null||!sc.floating.Visible)
+                    throw new Exception("full screen routing");
+                foreach(int delta in new[]{-120,-120,120,120,120}){
+                    int start=list.TopIndex;
+                    if(WindowFromPoint(sc.center)!=list.Handle||GetForegroundWindow()!=host.Handle)
+                        throw new Exception("page focus lost "+GetForegroundWindow()+" expected "+host.Handle+" sc "+sc.Handle+" float "+sc.floating.Handle+" center "+WindowFromPoint(sc.center)+" list "+list.Handle+" start "+start);
+                    if(sc.firstWheel!=0)sc.TickFrame();
+                    else{sc.Auto(delta);sc.TickFrame();sc.Pause();}
+                    for(int wait=0;wait<20&&start==list.TopIndex;wait++){
+                        System.Threading.Thread.Sleep(20);Application.DoEvents();
+                    }
+                    if(Math.Sign(start-list.TopIndex)!=Math.Sign(delta))throw new Exception("no wheel movement "+delta);
+                    list.Refresh();System.Threading.Thread.Sleep(100);sc.TickFrame();
+                    int expect=(list.TopIndex-150)*list.ItemHeight;
+                    if(sc.join.ViewY!=Math.Max(0,expect)||sc.join.height<sc.join.ViewHeight+Math.Abs(expect))
+                        throw new Exception("list scroll "+expect+" view "+sc.join.ViewY+" height "+sc.join.height);
+                }
+            }finally{sc.Close();host.Close();Cursor.Position=previous;}
+        }
+    }
     public static void TestFloating(){
         Rectangle area=new Rectangle(60,60,240,160);
         using(var backdrop=new Form{StartPosition=FormStartPosition.Manual,FormBorderStyle=FormBorderStyle.None,Bounds=area,TopMost=true,BackColor=Color.Navy,ShowInTaskbar=false})
@@ -482,7 +518,7 @@ partial class LongShot {
         using(var full=new LongShot(screen,null,0,false,screen)){
             Rectangle capture=full.region,bar=full.controls,overlay=full.floatingBounds;
             if(overlay.IsEmpty||!capture.Contains(overlay)||!full.CanShow||capture.Height!=1030||capture.Width!=1920||
-               bar.IntersectsWith(full.hole)||!screen.Contains(bar))
+               full.Bounds.IntersectsWith(capture)||!full.ClientRectangle.Contains(bar))
                 throw new Exception("full screen scroll toolbar");
             full.timer.Dispose();
         }
