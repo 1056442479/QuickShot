@@ -8,7 +8,9 @@ using System.Runtime.InteropServices;
 class Stitcher:IDisposable {
     const int columns=96;
     List<Bitmap> pieces=new List<Bitmap>();
-    int[] last;
+    int[] last,firstView,endView,rejected;
+    int seamBias;
+    double matchScore;
     public int height,width;
     public int count{get{return pieces.Count;}}
     static int[] Read(Bitmap b){
@@ -29,25 +31,50 @@ class Stitcher:IDisposable {
     // Viewport Y is relative to the beginning of the assembled document.
     public int ViewY {get;private set;}
     public int ViewHeight {get;private set;}
-    static int Offset(int[] a,int[] b,int h){
+    int Offset(int[] a,int[] b,int h){
+        matchScore=0;
         long same=0;
         for(int i=0;i<a.Length;i++)same+=Math.Abs(a[i]-b[i]);
         if(same<a.Length*.08)return 0;
+        // Measure movement at the same screen coordinates before aligning.
+        // Fixed navigation, the composer and sidebars do not scroll with text.
+        int[] activity=new int[columns];
+        int top=h,bottom=0,moving=0;
+        for(int y=0;y<h;y++){
+            int changed=0;
+            for(int x=0;x<columns;x++){
+                int i=y*columns+x;
+                if(Math.Abs(a[i]-b[i])>10){activity[x]++;changed++;}
+            }
+            if(changed>=2){top=Math.Min(top,y);bottom=y+1;moving++;}
+        }
+        if(moving<4)return 0;
+        int left=0,right=columns;
+        int threshold=Math.Max(3,moving/50);
+        while(left<right&&activity[left]<threshold)left++;
+        while(right>left&&activity[right-1]<threshold)right--;
+        if(right-left<5)return int.MinValue;
+        // Keep some context around sparse paragraphs and blank lines.
+        top=Math.Max(0,top-12);bottom=Math.Min(h,bottom+12);
+        if(bottom-top<h/3){top=0;bottom=h;}
+        int span=bottom-top;
+        seamBias=(top-(h-bottom))/2;
         // Compare the interior shared by both frames. Ignore stationary fades
         // at the viewport edges and normalize by detail so blank margins
         // cannot outscore aligned text.
         int[] edgesA=new int[h],edgesB=new int[h];
         for(int i=columns;i<a.Length;i++){
+            if(i%columns<left||i%columns>=right)continue;
             edgesA[i/columns]+=Math.Min(96,Math.Abs(a[i]-a[i-columns]));
             edgesB[i/columns]+=Math.Min(96,Math.Abs(b[i]-b[i-columns]));
         }
-        int best=0,range=h*4/5;
+        int best=0,range=span*4/5;
         double score=double.MaxValue,second=double.MaxValue;
         for(int delta=-range;delta<=range;delta++){
-            int overlap=h-Math.Abs(delta);
-            int guard=Math.Min(Math.Min(110,h/7),overlap/3);
+            int overlap=span-Math.Abs(delta);
+            int guard=Math.Min(Math.Min(110,span/7),overlap/3);
             int length=overlap-2*guard;
-            int startA=Math.Max(0,delta)+guard,startB=Math.Max(0,-delta)+guard;
+            int startA=top+Math.Max(0,delta)+guard,startB=top+Math.Max(0,-delta)+guard;
             int stride=Math.Max(1,length/90);
             int detail=0,diff=0;
             for(int y=0;y<length;y+=stride)detail+=edgesA[startA+y]+edgesB[startB+y];
@@ -58,19 +85,21 @@ class Stitcher:IDisposable {
             double limit=(Math.Min(.42,second)-penalty)*detail;
             for(int y=0;y<length&&diff<=limit;y+=stride){
                 int i=(startA+y)*columns,k=(startB+y)*columns;
-                for(int j=0;j<columns;j++)diff+=Math.Min(96,Math.Abs(a[i+j]-b[k+j]));
+                for(int j=left;j<right;j++)diff+=Math.Min(96,Math.Abs(a[i+j]-b[k+j]));
             }
             if(diff>limit)continue;
             double err=(double)diff/detail+penalty;
             if(err<score){second=score;score=err;best=delta;}else second=Math.Min(second,err);
         }
         if(score>.40||second-score<.012)return int.MinValue;
+        matchScore=score;
         return best;
     }
     // Replace the old viewport edge up to the midpoint of the overlap.
     // Each seam then uses interior pixels from both views, without blending.
     void Extend(Bitmap frame,int extra,bool top){
-        int trim=(frame.Height-extra)/2;
+        int overlap=frame.Height-extra;
+        int trim=Math.Max(0,Math.Min(overlap,overlap/2+(top?seamBias:-seamBias)));
         int length=extra+trim;
         var part=frame.Clone(new Rectangle(0,top?0:frame.Height-length,frame.Width,length),PixelFormat.Format32bppRgb);
         while(trim>0){
@@ -88,15 +117,35 @@ class Stitcher:IDisposable {
     public int Add(Bitmap b){
         if(last!=null&&(b.Width!=width||b.Height!=ViewHeight))return -1;
         var rows=Read(b);
+        if(rejected!=null&&System.Linq.Enumerable.SequenceEqual(rejected,rows))return -1;
+        int origin=ViewY;
         int delta=last==null?0:Offset(last,rows,b.Height);
-        if(delta==int.MinValue)return -1;
-        if(last!=null&&delta==0)return 0;
-        int next=ViewY+delta;
+        // After a fast reversal compare both document ends as well. A small
+        // matching fragment of a repeated paragraph can be a false positive.
+        if(last!=null&&(delta==int.MinValue||matchScore>.045)){
+            double best=delta==int.MinValue?double.MaxValue:matchScore;
+            int bias=seamBias;
+            foreach(var anchor in new[]{firstView,endView}){
+                if(anchor==last)continue;
+                int step=Offset(anchor,rows,b.Height);
+                if(step==int.MinValue||matchScore+.012>=best)continue;
+                best=matchScore;bias=seamBias;
+                origin=anchor==firstView?0:height-ViewHeight;
+                delta=step;
+            }
+            seamBias=bias;
+        }
+        if(delta==int.MinValue){rejected=rows;return -1;}
+        rejected=null;
+        if(last!=null&&delta==0&&origin==ViewY)return 0;
+        int next=origin+delta;
         int before=Math.Max(0,-next),after=Math.Max(0,next+b.Height-height);
         int extra=before+after;
         if(height+extra>30000||(long)b.Width*(height+extra)>45000000)return -2;
         if(before>0)Extend(b,before,true);
         if(after>0)Extend(b,after,false);
+        if(last==null||before>0)firstView=rows;
+        if(last==null||after>0)endView=rows;
         last=rows;ViewY=next+before;ViewHeight=b.Height;height+=extra;width=b.Width;
         return extra;
     }
@@ -137,6 +186,47 @@ partial class LongShot:Form {
     DateTime nextStep;
     Bitmap background;
     bool editMode,ready;
+    FloatingPreview floating;
+    DateTime failedAt;
+    Rectangle floatingBounds;
+    sealed class FloatingPreview:Form {
+        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h,uint value);
+        [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr h,out uint value);
+        [DllImport("dwmapi.dll")] static extern int DwmFlush();
+        bool excluded;
+        Stitcher image;
+        readonly Rectangle available;
+        public FloatingPreview(Rectangle bounds){
+            available=bounds;
+            FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;
+            StartPosition=FormStartPosition.Manual;AutoScaleMode=AutoScaleMode.None;
+            DoubleBuffered=true;Opacity=.99;BackColor=Color.FromArgb(46,51,60);
+        }
+        protected override bool ShowWithoutActivation{get{return true;}}
+        protected override CreateParams CreateParams{
+            get{var p=base.CreateParams;p.ExStyle|=0x08080020;return p;} // no activation, layered, click through
+        }
+        protected override void OnHandleCreated(EventArgs e){
+            base.OnHandleCreated(e);
+            uint affinity;
+            excluded=SetWindowDisplayAffinity(Handle,0x11)&&GetWindowDisplayAffinity(Handle,out affinity)&&affinity==0x11;
+        }
+        public void UpdateImage(Stitcher value){
+            image=value;
+            double scale=Math.Min((available.Width-8.0)/image.width,(available.Height-8.0)/image.height);
+            Bounds=new Rectangle(available.Location,new Size(8+(int)Math.Ceiling(scale*image.width),8+(int)Math.Ceiling(scale*image.height)));
+            Invalidate();
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            image.Preview(e.Graphics,Rectangle.Inflate(ClientRectangle,-4,-4));
+        }
+        public Bitmap CaptureArea(Rectangle area){
+            if(excluded||!Visible)return QuickShot.Grab(area);
+            Hide();
+            try{DwmFlush();return QuickShot.Grab(area);}
+            finally{Show();}
+        }
+    }
     string message="在选区内上下滚动";
     readonly Color blue=Color.FromArgb(10,145,255);
     Button up,down;
@@ -165,6 +255,8 @@ partial class LongShot:Form {
         int w=Math.Min(340,available-24);
         int x=useLeft?hole.Left-12-w:hole.Right+12;
         if(w>=90)preview=new Rectangle(x,m.Top+16,w,m.Height-32);
+        if(preview.IsEmpty&&r.Width>=320&&r.Height>=160)
+            floatingBounds=new Rectangle(r.Left+14,r.Top+14,Math.Min(280,r.Width/4),r.Height-28);
         int bx=Math.Max(m.Left,Math.Min(m.Right-barWidth,hole.Right-barWidth));
         if(hole.Bottom+49<=m.Bottom)controls=new Rectangle(bx,hole.Bottom+7,barWidth,40);
         else if(hole.Top-49>=m.Top)controls=new Rectangle(bx,hole.Top-47,barWidth,40);
@@ -193,7 +285,7 @@ partial class LongShot:Form {
         timer.Tick+=(s,e)=>TickFrame();
         Shown+=(s,e)=>{
             RegisterHotKey(Handle,401,0x4000,27);
-            timer.Start();
+            RefreshPreview();timer.Start();
         };
     }
     public bool CanShow {get{return !controls.IsEmpty&&!controls.IntersectsWith(hole);}}
@@ -242,10 +334,15 @@ partial class LongShot:Form {
         (auto>0?up:down).BackColor=Color.LightBlue;
     }
     void Restart(){
-        Pause();join.Dispose();join=new Stitcher();ready=false;firstWheel=0;
+        Pause();failedAt=DateTime.MinValue;join.Dispose();join=new Stitcher();ready=false;firstWheel=0;
         timer.Start();TickFrame();
     }
     void RefreshPreview(){
+        if(!floatingBounds.IsEmpty&&join.height>0&&Visible){
+            if(floating==null)floating=new FloatingPreview(floatingBounds);
+            floating.UpdateImage(join);
+            if(!floating.Visible)floating.Show(this);
+        }
         if(!preview.IsEmpty)Invalidate(Rectangle.Inflate(preview,3,3));
         if(!info.IsEmpty)Invalidate(info);
     }
@@ -258,11 +355,17 @@ partial class LongShot:Form {
                 }
             }
             int oldY=join.ViewY,n;
-            using(var b=QuickShot.Grab(region))n=join.Add(b);
+            using(var b=floating==null?QuickShot.Grab(region):floating.CaptureArea(region))n=join.Add(b);
             string old=message;
-            if(n<0){
-                Pause();message=n==-2?"已达上限，请保存":"未对齐，请稍微回滚";
+            if(n==-1){
+                if(failedAt==DateTime.MinValue)failedAt=DateTime.UtcNow;
+                if((DateTime.UtcNow-failedAt).TotalMilliseconds>650){
+                    Pause();message="请回滚至蓝框位置";
+                }
+            }else if(n==-2){
+                Pause();message="已达上限，请保存";
             }else{
+                failedAt=DateTime.MinValue;
                 message=auto==0?"在选区内上下滚动":"移动鼠标暂停";
                 if(auto!=0){
                     if(Cursor.Position!=center||WindowFromPoint(center)!=target||ModifierKeys!=Keys.None)Pause();
@@ -297,6 +400,7 @@ partial class LongShot:Form {
         if(ok)Close();else{RegisterHotKey(Handle,401,0x4000,27);timer.Start();}
     }
     protected override void OnFormClosed(FormClosedEventArgs e){
+        if(floating!=null)floating.Dispose();
         UnregisterHotKey(Handle,401);timer.Dispose();join.Dispose();
         if(background!=null)background.Dispose();
         QuickShot.busy=editMode;base.OnFormClosed(e);

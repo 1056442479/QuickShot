@@ -9,7 +9,7 @@ class Tests {
         try{
             using(var b=new Bitmap(420,730,PixelFormat.Format32bppRgb))
             using(var join=new Stitcher()){
-                if(screen)QuickShot.TestDesktop();if(screen)using(var tiny=QuickShot.Grab(new Rectangle(0,0,1,1))) Check(tiny.Width==1,"screen");Random rng=new Random(23);
+                if(screen){QuickShot.TestDesktop();LongShot.TestFloating();}if(screen)using(var tiny=QuickShot.Grab(new Rectangle(0,0,1,1))) Check(tiny.Width==1,"screen");Random rng=new Random(23);
                 using(var g=Graphics.FromImage(b)){
                     for(int y=0;y<b.Height;y++)using(var pen=new Pen(Color.FromArgb(rng.Next(256),rng.Next(256),rng.Next(256))))g.DrawLine(pen,0,y,b.Width,y);
                 }
@@ -457,11 +457,31 @@ partial class Editor{
 }
 
 partial class LongShot {
+    public static void TestFloating(){
+        Rectangle area=new Rectangle(60,60,240,160);
+        using(var backdrop=new Form{StartPosition=FormStartPosition.Manual,FormBorderStyle=FormBorderStyle.None,Bounds=area,TopMost=true,BackColor=Color.Navy,ShowInTaskbar=false})
+        using(var overlay=new FloatingPreview(area))
+        using(var join=new Stitcher())
+        using(var page=new Bitmap(240,160)){
+            using(var g=Graphics.FromImage(page))g.Clear(Color.Orange);
+            join.Add(page);backdrop.Show();backdrop.Refresh();
+            overlay.UpdateImage(join);overlay.Show(backdrop);overlay.Refresh();
+            Application.DoEvents();System.Threading.Thread.Sleep(150);
+            using(var render=new Bitmap(240,160)){
+                overlay.DrawToBitmap(render,overlay.ClientRectangle);
+                if(render.GetPixel(100,80).ToArgb()!=Color.Orange.ToArgb())throw new Exception("preview not drawn");
+            }
+            using(var shot=overlay.CaptureArea(area)){
+                if(!overlay.Visible||shot.GetPixel(100,80).ToArgb()!=Color.Navy.ToArgb())
+                    throw new Exception("floating preview in capture "+shot.GetPixel(100,80));
+            }
+        }
+    }
     public static void TestDocument(){
         var screen=new Rectangle(0,0,1920,1080);
         using(var full=new LongShot(screen,null,0,false,screen)){
-            Rectangle capture=full.region,bar=full.controls;
-            if(!full.CanShow||capture.Height!=1030||capture.Width!=1920||
+            Rectangle capture=full.region,bar=full.controls,overlay=full.floatingBounds;
+            if(overlay.IsEmpty||!capture.Contains(overlay)||!full.CanShow||capture.Height!=1030||capture.Width!=1920||
                bar.IntersectsWith(full.hole)||!screen.Contains(bar))
                 throw new Exception("full screen scroll toolbar");
             full.timer.Dispose();
@@ -520,6 +540,26 @@ partial class LongShot {
                 using(var result=chat.Finish())
                     for(int y=0;y<doc.Height;y++)for(int x=0;x<doc.Width;x+=7)
                         if(result.GetPixel(x,y)!=doc.GetPixel(x,y))throw new Exception("chat seam "+y);
+            }
+            // Fixed navigation on three sides, then a jump back beyond the last viewport.
+            using(var desktop=new Stitcher()){
+                int hi=0;
+                foreach(int pos in new[]{0,140,280,420,560,700,840,27,815,0,840,980,1080}){
+                    using(var frame=new Bitmap(1000,800,PixelFormat.Format32bppRgb)){
+                        using(var g=Graphics.FromImage(frame)){
+                            g.Clear(Color.AliceBlue);
+                            for(int y=0;y<800;y+=13)g.DrawLine(Pens.Black,0,y,999,y);
+
+                            g.DrawImage(doc,new Rectangle(220,140,764,500),new Rectangle(0,pos,764,500),GraphicsUnit.Pixel);
+                        }
+                        hi=Math.Max(hi,pos);
+                        if(desktop.Add(frame)<0||desktop.ViewY!=pos||desktop.height!=hi+800)
+                            throw new Exception("fixed chrome at "+pos+" actual "+desktop.ViewY);
+                    }
+                }
+                using(var result=desktop.Finish())
+                    for(int y=0;y<doc.Height;y++)for(int x=0;x<doc.Width;x+=11)
+                        if(result.GetPixel(220+x,y+140)!=doc.GetPixel(x,y))throw new Exception("desktop seam "+y);
             }
             if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1"){
                 using(var frame=new Bitmap(scene.Width,scene.Height)){
