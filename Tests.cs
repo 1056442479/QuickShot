@@ -577,6 +577,36 @@ partial class LongShot {
                     for(int y=0;y<doc.Height;y++)for(int x=0;x<doc.Width;x+=7)
                         if(result.GetPixel(x,y)!=doc.GetPixel(x,y))throw new Exception("chat seam "+y);
             }
+            // Sparse, evenly spaced table rows and a hover action over one cell.
+            using(var table=new Bitmap(1088,1200,PixelFormat.Format32bppRgb)){
+                using(var g=Graphics.FromImage(table)){
+                    g.Clear(Color.White);
+                    for(int y=0;y<1200;y+=51){
+                        g.DrawLine(Pens.Gainsboro,60,y,995,y);
+                        g.DrawString("参数 "+y,font,Brushes.Black,60,y+12);
+                        g.DrawString((3000-y)+" 毫秒",font,Brushes.Black,530,y+12);
+                    }
+                }
+                using(var start=table.Clone(new Rectangle(0,0,1088,600),table.PixelFormat))
+                foreach(int shift in new[]{0,51,153,301,340,390,417,450,600}){
+                    using(var next=table.Clone(new Rectangle(0,shift,1088,600),table.PixelFormat))
+                    using(var up=new Stitcher())
+                    using(var down=new Stitcher()){
+                        using(var g=Graphics.FromImage(next)){
+                            g.FillRectangle(Brushes.LightGray,902,60,86,40);
+                            g.DrawString("复制",font,Brushes.Black,918,70);
+                        }
+                        down.Add(start);up.Add(next);
+                        int d=down.Add(next),u=up.Add(start);
+                        if(shift==600){
+                            if(d!=-1||u!=-1||down.height!=600||up.height!=600)
+                                throw new Exception("disjoint table "+d+" "+u);
+                            if(down.Add(start)!=0)throw new Exception("resume after gap");
+                        }else if(d!=shift||u!=shift||down.ViewY!=shift||up.ViewY!=0)
+                            throw new Exception("table shift "+shift+" got "+d+" "+u);
+                    }
+                }
+            }
             // Fixed navigation on three sides, then a jump back beyond the last viewport.
             using(var desktop=new Stitcher()){
                 int hi=0;

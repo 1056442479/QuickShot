@@ -11,6 +11,7 @@ class Stitcher:IDisposable {
     int[] last,firstView,endView,rejected;
     int seamBias;
     double matchScore;
+    bool ambiguousText;
     public int height,width;
     public int count{get{return pieces.Count;}}
     static int[] Read(Bitmap b){
@@ -48,7 +49,13 @@ class Stitcher:IDisposable {
             }
             if(changed>=2){top=Math.Min(top,y);bottom=y+1;moving++;}
         }
+        // A hover button or caret can change while the page stays put.
+        // Do not let that tiny region choose an offset for the whole frame.
         if(moving<4)return 0;
+        int activeColumns=0;
+        foreach(int n in activity)if(n>0)activeColumns++;
+        if(bottom-top<=h/5&&activeColumns<=columns/5&&moving<=h/7)
+            return 0;
         int left=0,right=columns;
         int threshold=Math.Max(3,moving/50);
         while(left<right&&activity[left]<threshold)left++;
@@ -91,8 +98,61 @@ class Stitcher:IDisposable {
             double err=(double)diff/detail+penalty;
             if(err<score){second=score;score=err;best=delta;}else second=Math.Min(second,err);
         }
-        if(score>.40||second-score<.012)return int.MinValue;
+        bool uncertain=score>.40||second-score<.012;
+        if(uncertain||score-.16*Math.Abs(best)/h>.035){
+            ambiguousText=false;
+            int forward=TextOffset(a,b,top,bottom,left,right);
+            if(forward!=int.MinValue)return forward;
+            // Occlusion in the older frame can hide most of its landmarks.
+            int reverse=TextOffset(b,a,top,bottom,left,right);
+            if(reverse!=int.MinValue)return -reverse;
+            if(uncertain||ambiguousText)return int.MinValue;
+        }
         matchScore=score;
+        return best;
+    }
+    // Sparse tables have long horizontal rules and large empty cells.
+    // Match high-contrast horizontal changes (glyphs), counting support
+    // per row so one rule or one animated control cannot decide the shift.
+    int TextOffset(int[] a,int[] b,int top,int bottom,int left,int right){
+        int span=bottom-top,range=span*4/5;
+        int[] starts=new int[bottom+1];
+        var points=new List<int>();
+        for(int y=top;y<bottom;y++){
+            starts[y]=points.Count;
+            for(int x=left;x+1<right;x++){
+                int i=y*columns+x;
+                if(Math.Abs(a[i]-a[i+1])>=36)points.Add(i);
+            }
+        }
+        starts[bottom]=points.Count;
+        // Dense photographs already have enough evidence in the first pass.
+        if(points.Count>span*16)return int.MinValue;
+        int best=0;
+        double first=0,second=0;
+        for(int d=-range;d<=range;d++){
+            int guard=Math.Min(48,(span-Math.Abs(d))/10);
+            int lo=top+guard+Math.Max(0,d),hi=bottom-guard+Math.Min(0,d);
+            int total=starts[hi]-starts[lo];
+            if(total<28)continue;
+            int hits=0,rows=0,firstRow=-1,lastRow=-1;
+            int missesAllowed=(int)(total*.45);
+            for(int k=starts[lo];k<starts[hi];k++){
+                if(k-starts[lo]-hits>missesAllowed)break;
+                int i=points[k],j=i-d*columns;
+                if(Math.Abs(a[i]-b[j])>16||Math.Abs(a[i+1]-b[j+1])>16)continue;
+                hits++;
+                int y=i/columns;
+                if(y!=lastRow){rows++;lastRow=y;if(firstRow<0)firstRow=y;}
+            }
+            if(rows<10||lastRow-firstRow<Math.Min(45,(hi-lo)/3))continue;
+            double quality=(double)hits/(total+12);
+            if(quality>first){second=first;first=quality;best=d;}
+            else second=Math.Max(second,quality);
+        }
+        if(first>=.58&&first-second<.12)ambiguousText=true;
+        if(first<.68||first-second<.12)return int.MinValue;
+        matchScore=(1-first)*.5+.16*Math.Abs(best)/span;
         return best;
     }
     // Replace the old viewport edge up to the midpoint of the overlap.
@@ -179,7 +239,7 @@ partial class LongShot:Form {
     [DllImport("user32.dll")]static extern bool PostMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
     readonly bool fullScreen;
     readonly Rectangle sourceArea;
-    readonly Timer timer=new Timer{Interval=110};
+    readonly Timer timer=new Timer{Interval=65};
     Stitcher join=new Stitcher();
     readonly Rectangle region;
     Rectangle hole,preview,controls,info;
@@ -401,8 +461,8 @@ partial class LongShot:Form {
             string old=message;
             if(n==-1){
                 if(failedAt==DateTime.MinValue)failedAt=DateTime.UtcNow;
-                if((DateTime.UtcNow-failedAt).TotalMilliseconds>650){
-                    Pause();message="请回滚至蓝框位置";
+                if((DateTime.UtcNow-failedAt).TotalMilliseconds>1000){
+                    Pause();message="缺少重叠，请稍回滚";
                 }
             }else if(n==-2){
                 Pause();message="已达上限，请保存";
