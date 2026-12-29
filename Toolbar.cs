@@ -68,9 +68,9 @@ partial class Editor{
         int width=795;
         int x=Math.Max(monitor.Left,Math.Min(area.Right-width,monitor.Right-width));
         int y=area.Bottom+13;
-        int room=tool==4||tool==NumberTool||tool==WaterTool?186:116;
-        bool above=y+room>monitor.Bottom&&area.Top-room-13>=monitor.Top;
-        if(above)y=area.Top-65;else y=Math.Min(y,monitor.Bottom-room);
+        const int room=186; // Reserve both palette rows so switching tools never moves the bar.
+        bool above=y+room>monitor.Bottom&&area.Top-room-45>=monitor.Top;
+        if(above)y=area.Top-101;else y=Math.Min(y,monitor.Bottom-room);
         bar=new Rectangle(x,y,width,52);if(g!=null)PanelBox(g,bar);int a=x+7,sel=x;
         foreach(int i in new[]{0,1,2,3,4,14,5,13,6,7,8,9,10,11,12}){
             if(i==6||i==8||i==11){if(g!=null)g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}

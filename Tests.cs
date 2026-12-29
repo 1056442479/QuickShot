@@ -33,6 +33,23 @@ class Tests {
     }
 }
 partial class Editor{
+    void CheckPanelsDuringPress(MouseEventArgs press,MouseEventArgs moveTo){
+        using(var frame=new Bitmap(1100,640))
+        using(var g=Graphics.FromImage(frame)){
+            var paint=new PaintEventArgs(g,ClientRectangle);
+            OnPaint(paint);
+            var panels=new[]{frameBar,bar,palette};
+            OnMouseDown(press);
+            if(moveTo!=null)OnMouseMove(moveTo);
+            OnPaint(paint);
+            foreach(var panel in panels){
+                if(panel.IsEmpty||frame.GetPixel(panel.Left+9,panel.Top+6).R<200)
+                    throw new Exception("panel hidden during press: "+tool+" "+panel);
+            }
+            if(panels[0]!=frameBar||panels[1]!=bar||panels[2]!=palette)throw new Exception("panel moved");
+            OnMouseUp(moveTo??press);
+        }
+    }
     public void TestLayout(){
                 using(var g=Graphics.FromImage(source)){
             g.Clear(Color.WhiteSmoke);
@@ -80,7 +97,7 @@ partial class Editor{
             if(area!=original||marks.Count!=3)throw new Exception("outside click");
             var start=new MouseEventArgs(MouseButtons.Left,1,150,200,0);
             var end=new MouseEventArgs(MouseButtons.Left,1,260,240,0);
-            OnMouseDown(start);OnMouseMove(end);OnMouseUp(end);
+            CheckPanelsDuringPress(start,end);
             if(area!=original||marks.Count!=4||marks[3].tool!=2||marks[3].width!=6||marks[3].color!=colors[2])
                 throw new Exception("draw after toolbar change");
             Action(6);
@@ -195,12 +212,12 @@ partial class Editor{
         for(int k=0;k<10;k++){
             Point pt=k<5?positions[k]:new Point(205+(k-5)*140,388);
             var ev=new MouseEventArgs(MouseButtons.Left,1,pt.X,pt.Y,0);
-            OnMouseDown(ev);OnMouseUp(ev);
+            CheckPanelsDuringPress(ev,null);
             if(marks.Count!=k+1||marks[k].text!=(k+1).ToString())throw new Exception("sequence");
         }
         var first=new MouseEventArgs(MouseButtons.Left,1,195,245,0);
         var dest=new MouseEventArgs(MouseButtons.Left,1,240,255,0);
-        OnMouseDown(first);OnMouseMove(dest);OnMouseUp(dest);
+        CheckPanelsDuringPress(first,dest);
         if(marks.Count!=10||marks[0].a!=dest.Location||area!=original)throw new Exception("move number");
         using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
             OnPaint(new PaintEventArgs(g,ClientRectangle));
@@ -254,7 +271,7 @@ partial class Editor{
         }
         var boxStart=new MouseEventArgs(MouseButtons.Left,1,265,192,0);
         var boxEnd=new MouseEventArgs(MouseButtons.Left,1,588,238,0);
-        OnMouseDown(boxStart);OnMouseMove(boxEnd);OnMouseUp(boxEnd);
+        CheckPanelsDuringPress(boxStart,boxEnd);
         var mask=activeMask;
         if(mask==null||mask.Bounds.Width!=323||mask.blur)throw new Exception("mask draw");
         var cornerMove=new MouseEventArgs(MouseButtons.Left,1,732,251,0);
@@ -295,7 +312,7 @@ partial class Editor{
         Action(6);
         if(Removed(target))throw new Exception("undo delete");
         Action(31);
-        OnMouseDown(boxStart);OnMouseMove(boxEnd);OnMouseUp(boxEnd);
+        CheckPanelsDuringPress(boxStart,boxEnd);
         if(activeMask.tool!=6||!activeMask.blur)throw new Exception("brush");
         using(var brushed=Result()){}
         Commit(new Mark{tool=0,width=3,color=Color.Red,a=new Point(160,175),b=new Point(210,235)});
@@ -305,6 +322,17 @@ partial class Editor{
         }
         Action(6);
         if(MaskStart!=0)throw new Exception("undo clear");
+        // A taller palette must not displace either bar near the lower screen edge.
+        var display=Screen.FromPoint(PointToScreen(new Point(250,200))).Bounds;
+        display.Offset(-screen.X,-screen.Y);
+        area=new Rectangle(display.Left+20,display.Bottom-380,Math.Min(900,display.Width-40),220);
+        tool=2;Toolbar(null);FramePanel(null);
+        Rectangle lowerBar=bar,upperBar=frameBar;
+        foreach(int mode in new[]{4,5,NumberTool,0,-1}){
+            tool=mode;Toolbar(null);FramePanel(null);
+            if(bar!=lowerBar||frameBar!=upperBar||bar.IntersectsWith(frameBar))
+                throw new Exception("bars shifted on tool change");
+        }
         source.Dispose();tip.Dispose();
     }
 }

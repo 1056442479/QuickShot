@@ -12,6 +12,8 @@ partial class Editor:Form {
     Mark draft;
     Point anchor;
     bool moving,scrollFirst,dragging,pendingSelection;
+    // Only a new crop has no established toolbar position.
+    bool DrawingCrop {get{return dragging&&!moving&&resize<0&&draft==null;}}
     int resize=-1,tool=-1,weight=3,hue=0,edit=-1;
     TextBox input;
     Mark writing;
@@ -46,8 +48,8 @@ partial class Editor:Form {
             g.FillRectangle(Brushes.White,q.X-4,q.Y-4,8,8);
             g.DrawRectangle(Pens.DodgerBlue,q.X-4,q.Y-4,8,8);
         }
-        if(dragging)Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
-        if(!dragging){Toolbar(g);FramePanel(g);}
+        if(DrawingCrop)Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
+        else {Toolbar(g);FramePanel(g);}
     }
     void PaintMarks(Graphics g){
         int start=MaskStart;

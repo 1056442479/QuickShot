@@ -62,7 +62,7 @@ partial class Editor {
     int Radius {get{return Math.Min(corner,FrameStyle.Limit(area));}}
     void FramePanel(Graphics g){
         frameBar=Rectangle.Empty;
-        if(area.Width<3||area.Height<3||dragging)return;
+        if(area.Width<3||area.Height<3||DrawingCrop)return;
         var monitor=Screen.FromPoint(PointToScreen(area.Location)).Bounds;
         monitor.Offset(-screen.X,-screen.Y);
         int x=Math.Max(monitor.Left,Math.Min(area.Left,monitor.Right-412));
