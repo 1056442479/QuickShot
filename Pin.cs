@@ -17,7 +17,7 @@ class Pin:Form {
     }
     public static void Restore(){foreach(Pin p in pins)p.Pass(false);}
     public Pin(Bitmap b,Point pos){
-        image=b;pins.Add(this);
+        image=b;BackColor=Color.White;pins.Add(this);
         Text="QuickShot 贴图";FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;
         StartPosition=FormStartPosition.Manual;DoubleBuffered=true;
         var screen=Screen.FromPoint(pos).WorkingArea;
@@ -25,7 +25,7 @@ class Pin:Form {
         ResizeImage();
         Location=new Point(Math.Max(screen.Left,Math.Min(pos.X,screen.Right-Width)),Math.Max(screen.Top,Math.Min(pos.Y,screen.Bottom-Height)));
         var menu=new ContextMenuStrip();
-        menu.Items.Add("复制图片",null,(s,e)=>Clipboard.SetImage(b));
+        menu.Items.Add("复制图片",null,(s,e)=>FrameStyle.Copy(b));
         menu.Items.Add("另存为",null,(s,e)=>QuickShot.Export(b,true));
         var opacity=new ToolStripMenuItem("透明度");menu.Items.Add(opacity);
         foreach(int n in new[]{100,85,70,50,30})opacity.DropDownItems.Add(n+"%",null,(s,e)=>Opacity=n/100.0);
@@ -36,9 +36,9 @@ class Pin:Form {
         MouseMove+=(s,e)=>{if(e.Button==MouseButtons.Left)Location=new Point(Left+e.X-grab.X,Top+e.Y-grab.Y);};
         MouseWheel+=(s,e)=>{double old=scale;scale=Math.Max(.01,Math.Min(6,scale*(e.Delta>0?1.1:1/1.1)));ResizeImage();Left+=(int)(e.X*(1-scale/old));Top+=(int)(e.Y*(1-scale/old));};
         DoubleClick+=(s,e)=>Close();
-        KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)Close();if(e.Control&&e.KeyCode==Keys.C)Clipboard.SetImage(b);};
+        KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)Close();if(e.Control&&e.KeyCode==Keys.C)FrameStyle.Copy(b);};
         FormClosed+=(s,e)=>{pins.Remove(this);image.Dispose();menu.Dispose();};
     }
     void ResizeImage(){Size=new Size(Math.Max(1,(int)(image.Width*scale)),Math.Max(1,(int)(image.Height*scale)));Invalidate();}
-    protected override void OnPaint(PaintEventArgs e){e.Graphics.DrawImage(image,ClientRectangle);e.Graphics.DrawRectangle(Pens.DodgerBlue,0,0,Width-1,Height-1);}
+    protected override void OnPaint(PaintEventArgs e){e.Graphics.DrawImage(image,ClientRectangle);if(!Image.IsAlphaPixelFormat(image.PixelFormat))e.Graphics.DrawRectangle(Pens.DodgerBlue,0,0,Width-1,Height-1);}
 }

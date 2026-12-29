@@ -29,7 +29,7 @@ partial class Editor:Form {
         g.DrawImageUnscaled(source,0,0);
         g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         var state=g.Save();
-        if(!area.IsEmpty)g.ExcludeClip(area);
+        if(area.Width>0&&area.Height>0)using(var path=Mark.Round(area,Radius*2))g.SetClip(path,CombineMode.Exclude);
         using(var shade=new SolidBrush(Color.FromArgb(145,14,23,40)))g.FillRectangle(shade,ClientRectangle);
         g.Restore(state);
 
@@ -38,15 +38,16 @@ partial class Editor:Form {
             Badge(g,scrollFirst?"滚动截图   ·   框选可滚动内容，避开固定栏":"拖动框选   ·   Ctrl + A 全屏   ·   Esc 取消",pt.X+17,pt.Y+19);
             return;
         }
-        state=g.Save();g.SetClip(area);
+        if(shadow)FrameStyle.Shadow(g,area,Radius);
+        state=g.Save();using(var path=Mark.Round(area,Radius*2))g.SetClip(path);
         PaintMarks(g);DrawSelection(g);g.Restore(state);
-        using(var p=new Pen(blue,2))g.DrawRectangle(p,area);
+        using(var p=new Pen(blue,2))using(var path=Mark.Round(area,Radius*2))g.DrawPath(p,path);
         foreach(Point q in Handles()){
             g.FillRectangle(Brushes.White,q.X-4,q.Y-4,8,8);
             g.DrawRectangle(Pens.DodgerBlue,q.X-4,q.Y-4,8,8);
         }
-        Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
-        if(!dragging)Toolbar(g);
+        if(dragging)Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
+        if(!dragging){Toolbar(g);FramePanel(g);}
     }
     void PaintMarks(Graphics g){
         foreach(var m in marks)if(m!=writing&&m.tool!=WaterTool)m.Draw(g,source);
@@ -99,6 +100,7 @@ partial class Editor:Form {
         if(e.Button!=MouseButtons.Left)return;
         // Recalculate hit regions even if no paint occurred after the last action.
         Toolbar(null);
+        if(FrameClick(e.Location))return;
         int id=Hit(e.Location);
         if(id==-2){Capture=false;return;}
         if(waterInput!=null){
@@ -151,6 +153,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
+        if(slidingCorner){ChangeRadius(e.X);return;}
         if(sizingText){Slide(e.X);return;}
         if(pendingSelection&&e.Button==MouseButtons.Left){
             if(Math.Abs(e.X-anchor.X)<4||Math.Abs(e.Y-anchor.Y)<4)return;
@@ -159,7 +162,7 @@ partial class Editor:Form {
         }
         if(!dragging||e.Button!=MouseButtons.Left){
             int hit=Hit(e.Location),h=HandleAt(e.Location);
-            Cursor=hit>=0?Cursors.Hand:(NumberAt(e.Location)!=null||TextAt(e.Location)>=0)?Cursors.SizeAll:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
+            Cursor=frameBar.Contains(e.Location)?Cursors.Hand:hit>=0?Cursors.Hand:(NumberAt(e.Location)!=null||TextAt(e.Location)>=0)?Cursors.SizeAll:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
             if(hit!=hover){hover=hit;tip.SetToolTip(this,hit>=0&&hit<names.Length?names[hit]:"");Invalidate();}
             if(area.IsEmpty)Invalidate();return;
         }
@@ -188,6 +191,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
+        if(slidingCorner){ChangeRadius(e.X);slidingCorner=false;Capture=false;return;}
         if(sizingText){
             Slide(e.X);sizingText=false;Capture=false;
             if(input!=null)input.Focus();
@@ -230,6 +234,7 @@ partial class Editor:Form {
         using(Graphics g=Graphics.FromImage(result)){
             g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;g.TranslateTransform(-area.X,-area.Y);PaintMarks(g);
         }
+        if(Radius>0||shadow)using(result)return FrameStyle.Render(result,Radius,shadow);
         return result;
     }
     void Action(int i){
@@ -240,12 +245,12 @@ partial class Editor:Form {
         else if(i==6&&marks.Count>0){redo.Push(marks[marks.Count-1]);marks.RemoveAt(marks.Count-1);}
         else if(i==7&&redo.Count>0)marks.Add(redo.Pop());
         else if(i==11){Close();return;}
-        else if(i==8){var p=new Pin(Result(),PointToScreen(area.Location));Close();p.Show();return;}
+        else if(i==8){var pos=PointToScreen(area.Location);if(shadow)pos.Offset(-FrameStyle.Padding,-FrameStyle.Padding);var p=new Pin(Result(),pos);Close();p.Show();return;}
         else if(i==9){
             if(area.Width<90||area.Height<100){MessageBox.Show(this,"滚动区域至少需要 90 × 100 像素。");return;}
             if(marks.Exists(m=>m.tool!=WaterTool)&&MessageBox.Show(this,"滚动截图将重新采集原始画面，当前标注不会保留。继续吗？","QuickShot",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
             var r=RectangleToScreen(area);
-            var sc=new LongShot(r,Watermark);Close();QuickShot.busy=true;sc.Show();return;
+            var sc=new LongShot(r,Watermark,Radius,shadow);Close();QuickShot.busy=true;sc.Show();return;
         }
         else if(i==10||i==12){
             using(var b=Result()){Hide();if(QuickShot.Export(b,i==10))Close();else{Show();Activate();}}return;

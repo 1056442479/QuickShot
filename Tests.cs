@@ -216,6 +216,34 @@ partial class Editor{
         var again=new MouseEventArgs(MouseButtons.Left,1,920,200,0);
         OnMouseDown(again);OnMouseUp(again);
         if(marks.Count!=10||marks[9].text!="10"||redo.Count!=0)throw new Exception("number after undo");
+        Toolbar(null);FramePanel(null);
+        if(frameBar.Bottom>=area.Top||frameBar.Left!=area.Left)throw new Exception("frame location");
+        var slideStart=new MouseEventArgs(MouseButtons.Left,1,cornerRail.Left,cornerRail.Y,0);
+        var slideEnd=new MouseEventArgs(MouseButtons.Left,1,cornerRail.Left+48,cornerRail.Y,0);
+        OnMouseDown(slideStart);OnMouseMove(slideEnd);OnMouseUp(slideEnd);
+        if(Radius!=40||area!=original||marks.Count!=10)throw new Exception("corner slider");
+        using(var cut=Result()){
+            if(cut.Size!=area.Size||cut.GetPixel(0,0).A!=0||cut.GetPixel(140,175).A!=255)throw new Exception("round alpha");
+        }
+        var toggleShadow=new MouseEventArgs(MouseButtons.Left,1,shadowButton.Right-20,shadowButton.Top+14,0);
+        OnMouseDown(toggleShadow);OnMouseUp(toggleShadow);
+        if(!shadow||area!=original||marks.Count!=10)throw new Exception("shadow toggle");
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            OnPaint(new PaintEventArgs(g,ClientRectangle));
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/corners.png",ImageFormat.Png);
+        }
+        using(var styled=Result()){
+            if(styled.Width!=area.Width+48||styled.Height!=area.Height+48||styled.GetPixel(0,0).A!=0)throw new Exception("shadow bounds");
+            int a=styled.GetPixel(450,area.Height+25).A;
+            if(a<1||a>=255||styled.GetPixel(450,area.Height+40).A>=a)throw new Exception("shadow fade");
+            using(var flat=FrameStyle.White(styled))if(flat.GetPixel(0,0).R!=255)throw new Exception("white matte");
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")styled.Save("bin/styled.png",ImageFormat.Png);
+        }
+        OnMouseDown(toggleShadow);OnMouseUp(toggleShadow);
+        OnMouseDown(slideStart);OnMouseUp(slideStart);
+        if(shadow||Radius!=0)throw new Exception("reset frame");
+        area=new Rectangle(0,0,80,60);Toolbar(null);FramePanel(null);
+        if(frameBar.Top<0||FrameStyle.Limit(area)!=30)throw new Exception("small frame");
         source.Dispose();tip.Dispose();
     }
 }

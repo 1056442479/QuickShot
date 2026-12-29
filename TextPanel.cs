@@ -76,6 +76,6 @@ partial class Editor {
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
         base.OnMouseCaptureChanged(e);
-        if(!Capture)sizingText=false;
+        if(!Capture){sizingText=false;slidingCorner=false;}
     }
 }

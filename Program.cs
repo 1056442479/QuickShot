@@ -45,9 +45,10 @@ class QuickShot:Form {
             if(save||!copy){
                 using(var d=new System.Windows.Forms.SaveFileDialog{Filter="PNG 图片|*.png|JPEG 图片|*.jpg",FilterIndex=jpg?2:1,FileName="QuickShot_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")}) {
                     if(d.ShowDialog()!=DialogResult.OK)return false;
-                    b.Save(d.FileName,d.FilterIndex==1?ImageFormat.Png:ImageFormat.Jpeg);
+                    if(d.FilterIndex==1)b.Save(d.FileName,ImageFormat.Png);
+                    else using(var flat=FrameStyle.White(b))flat.Save(d.FileName,ImageFormat.Jpeg);
                 }
-            }else Clipboard.SetImage(b);
+            }else FrameStyle.Copy(b);
             return true;
         }catch(Exception ex){Error(ex);return false;}
     }
@@ -163,7 +164,3 @@ class QuickShot:Form {
         field.Padding=new W.Thickness(7,4,7,4);row.Children.Add(field);panel.Children.Add(row);
     }
 }
-
-
-
-

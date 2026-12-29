@@ -80,7 +80,10 @@ class LongShot:Form {
     Point center;
     IntPtr target;
     readonly Mark watermark;
-    public LongShot(Rectangle r,Mark stamp=null){
+    readonly int cornerRadius;
+    readonly bool addShadow;
+    public LongShot(Rectangle r,Mark stamp=null,int radius=0,bool shadow=false){
+        cornerRadius=radius;addShadow=shadow;
         watermark=stamp;
         region=r;center=new Point(r.X+r.Width/2,r.Y+r.Height/2);
         var m=Screen.FromPoint(center).Bounds;
@@ -144,7 +147,11 @@ class LongShot:Form {
         if(join.count==0){timer.Start();return;}
         using(var b=join.Finish()){
             if(watermark!=null)using(var g=Graphics.FromImage(b))Editor.Stamp(g,new Rectangle(Point.Empty,b.Size),watermark.text,watermark.color);
-            if(QuickShot.Export(b,file))Close();else timer.Start();
+            bool ok;
+            if(addShadow||cornerRadius>0){
+                using(var styled=FrameStyle.Render(b,cornerRadius,addShadow))ok=QuickShot.Export(styled,file);
+            }else ok=QuickShot.Export(b,file);
+            if(ok)Close();else timer.Start();
         }
     }
     protected override void OnFormClosed(FormClosedEventArgs e){
