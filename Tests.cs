@@ -70,6 +70,7 @@ class Tests {
                 }
                 Check(b.GetPixel(10,10)==b.GetPixel(12,12),"mosaic "+b.GetPixel(10,10)+" "+b.GetPixel(12,12));
                 using(var f=new Editor(new Bitmap(1100,640),new Rectangle(0,0,1100,640),false)){f.TestLayout();}
+                using(var highlight=new Editor(new Bitmap(1100,640),new Rectangle(0,0,1100,640),false))highlight.TestHighlights();
                 using(var pin=new Pin(new Bitmap(b),Point.Empty)){pin.Close();}
                 using(var edit=Editor.LongImage(new Bitmap(720,1800),new Rectangle(0,0,1100,640),null,0,false)){edit.TestPan();}
                 LongShot.TestDocument();
@@ -80,7 +81,74 @@ class Tests {
     }
 }
 partial class Editor{
+    void TestGesture(int x,int y,int u,int v){
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left,1,x,y,0));
+        OnMouseMove(new MouseEventArgs(MouseButtons.Left,1,u,v,0));
+        OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,u,v,0));
+    }
+    public void TestHighlights(){
+        area=new Rectangle(60,60,980,370);
+        using(var g=Graphics.FromImage(source)){
+            g.Clear(Color.White);
+            using(var title=new Font("Microsoft YaHei UI",24,FontStyle.Bold,GraphicsUnit.Pixel))
+            using(var body=new Font("Microsoft YaHei UI",16,GraphicsUnit.Pixel)){
+                g.DrawString("QuickShot    截图与标注",title,Brushes.MidnightBlue,130,110);
+                g.DrawLine(Pens.Gainsboro,130,165,960,165);
+                g.DrawString("高亮工具",body,Brushes.DimGray,132,203);
+                g.DrawString("支持矩形与椭圆",title,Brushes.RoyalBlue,130,245);
+                g.DrawString("在截图上拖动鼠标，突出显示重点区域。",body,Brushes.DimGray,132,325);
+                using(var value=new Font("Segoe UI",38,FontStyle.Bold,GraphicsUnit.Pixel))
+                    g.DrawString("37%",value,Brushes.RoyalBlue,760,218);
+            }
+        }
+        Toolbar(null);
+        var button=buttons[HighlightTool];
+        TestGesture(button.X+20,button.Y+18,button.X+20,button.Y+18);
+        if(tool!=HighlightTool)throw new Exception("highlight tool");
+        Toolbar(null);
+        var rect=buttons[90];
+        TestGesture(rect.X+10,rect.Y+10,rect.X+10,rect.Y+10);
+        TestGesture(115,235,355,290);
+        TestGesture(400,180,400,180);
+        var circle=buttons[91];
+        TestGesture(circle.X+10,circle.Y+10,circle.X+10,circle.Y+10);
+        TestGesture(710,181,905,301);
+        if(marks.Count!=2||marks[0].solid||!marks[1].solid)throw new Exception("highlight shapes");
+        using(var result=Result()){
+            if(result.GetPixel(10,10).R!=161||result.GetPixel(60,180).R!=255||
+               result.GetPixel(700,145).R!=255||result.GetPixel(652,123).R!=161)
+                throw new Exception("highlight export "+result.GetPixel(10,10));
+        }
+        if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1"){
+            using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+                OnPaint(new PaintEventArgs(g,ClientRectangle));frame.Save("bin/highlight.png",ImageFormat.Png);
+            }
+        }
+        var slider=buttons[92];
+        TestGesture(slider.X+20,slider.Y+15,slider.Right-10,slider.Y+15);
+        if(Shade!=100)throw new Exception("highlight shade");
+        Action(6);if(Shade!=37)throw new Exception("shade undo");
+        Action(7);if(Shade!=100)throw new Exception("shade redo");
+        TestGesture(790,235,760,225);
+        if(selected.a.X!=680)throw new Exception("move highlight");
+        TestGesture(875,291,885,301);
+        if(selected.b.X!=885)throw new Exception("resize highlight");
+        var msg=new Message();
+        ProcessCmdKey(ref msg,Keys.Delete);
+        if(!marks[1].deleted)throw new Exception("delete highlight");
+        Action(6);if(marks[1].deleted)throw new Exception("restore highlight");
+        Commit(new Mark{tool=HighlightTool,a=new Point(190,240),b=new Point(390,320),solid=true});
+        using(var result=Result())if(result.GetPixel(230,220).R!=255||result.GetPixel(10,10).R!=0)
+            throw new Exception("overlapping highlights");
+        source.Dispose();tip.Dispose();
+    }
     public void TestPan(){
+        using(var g=Graphics.FromImage(source))g.Clear(Color.White);
+        Commit(new Mark{tool=HighlightTool,a=new Point(area.X+300,area.Y+1000),b=new Point(area.X+500,area.Y+1300),solid=true});
+        Pan(-500);
+        using(var result=Result())if(result.GetPixel(400,1150).R!=255||result.GetPixel(100,100).R!=161)
+            throw new Exception("long highlight export");
+        Pan(500);marks.Clear();
         var m=new Mark{a=new Point(area.X+30,area.Y+100),b=new Point(area.X+130,area.Y+210),tool=0,width=3,color=Color.Red};
         Commit(m);
         Pan(-900);
@@ -124,7 +192,7 @@ partial class Editor{
         Action(7);if(marks.Count!=3)throw new Exception("redo");
         using(var b=new Bitmap(1100,640))using(var g=Graphics.FromImage(b)){
             OnPaint(new System.Windows.Forms.PaintEventArgs(g,ClientRectangle));
-            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=22)throw new Exception("buttons");
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=23)throw new Exception("buttons");
         }
                 using(var r=Result()){
             if(r.Size!=area.Size||r.GetPixel(90,190).R<200||r.GetPixel(90,190).G>120)throw new Exception("crop");

@@ -57,11 +57,12 @@ partial class Editor:Form {
         int start=MaskStart;
         for(int i=0;i<marks.Count;i++){
             var m=marks[i];
-            if(m.deleted||m.shapeTarget!=null||m==writing||m.tool==WaterTool||m.tool==ClearMasks)continue;
+            if(m.IsHighlight||m.tool==HighlightShade||m.deleted||m.shapeTarget!=null||m==writing||m.tool==WaterTool||m.tool==ClearMasks)continue;
             if(m.IsMask&&(i<start||Removed(m)))continue;
             if(longEdit&&m.IsMask)m.DrawMask(g,source,area.Location);else m.Draw(g,source);
         }
-        if(draft!=null){if(longEdit&&draft.IsMask)draft.DrawMask(g,source,area.Location);else draft.Draw(g,source);}
+        if(draft!=null&&!draft.IsHighlight){if(longEdit&&draft.IsMask)draft.DrawMask(g,source,area.Location);else draft.Draw(g,source);}
+        PaintHighlights(g);
         var stamp=Watermark;
         if(waterInput!=null)Stamp(g,area,waterInput.Text.Trim(),waterColor);
         else if(stamp!=null)Stamp(g,area,stamp.text,stamp.color);
@@ -124,6 +125,7 @@ partial class Editor:Form {
             CloseWater(false);
             if(id<0||id==13)return;
         }
+        if(id>=90&&id<=92){HighlightClick(id,e.X);return;}
         if(id>=70){ShapeStyleClick(id,e.X);return;}
         if(id==34){Capture=true;maskSlide=true;SlideMask(e.X);return;}
         if(id==41){sizingText=true;Capture=true;Slide(e.X);return;}
@@ -157,7 +159,7 @@ partial class Editor:Form {
             if(tool==-1&&longEdit){Capture=false;Invalidate();return;}
             if(tool==-1){moving=true;edit=-1;}
             else{
-                draft=new Mark{solid=ShapeTool&&Filled,a=anchor,b=anchor,tool=tool,width=MaskMode?strength:weight,blur=soft,color=colors[hue]};
+                draft=new Mark{solid=tool==HighlightTool?highlightCircle:ShapeTool&&Filled,a=anchor,b=anchor,tool=tool,width=tool==HighlightTool?1:MaskMode?strength:weight,blur=soft,color=colors[hue]};
                 draft.points.Add(anchor);
             }
         }else if(resize<0&&!area.IsEmpty){
@@ -170,6 +172,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
+        if(shadeSliding){SlideShade(e.X);return;}
         if(styleSliding){SlideWidth(e.X);return;}
         if(beforeShape!=null){AdjustShape(e.Location);return;}
         if(adjustMask){AdjustMask(e.Location);return;}
@@ -215,6 +218,11 @@ partial class Editor:Form {
     }
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
+        if(shadeSliding){
+            SlideShade(e.X);shadeSliding=false;Capture=false;
+            if(Shade!=liveShade)Commit(new Mark{tool=HighlightShade,width=liveShade});
+            return;
+        }
         if(styleSliding){SlideWidth(e.X);EndWidth();Capture=false;return;}
         if(beforeShape!=null){AdjustShape(e.Location);FinishShape();Capture=false;return;}
         if(adjustMask||maskSlide){
@@ -232,7 +240,7 @@ partial class Editor:Form {
         if(!dragging)return;
         dragging=false;Capture=false;moving=false;resize=-1;
         if(draft!=null){
-            if(tool==5||tool==0||tool==1?draft.Bounds.Width>0&&draft.Bounds.Height>0:draft.a!=draft.b||tool==6||tool==3){
+            if(tool==HighlightTool||tool==5||tool==0||tool==1?draft.Bounds.Width>0&&draft.Bounds.Height>0:draft.a!=draft.b||tool==6||tool==3){
                 Commit(draft);
                 if(draft.IsMask)activeMask=draft;
                 if(draft.IsShape)selected=draft;
@@ -284,6 +292,7 @@ partial class Editor:Form {
     }
     bool startingLong;
     void Action(int i){
+        if(i==HighlightTool){selected=activeMask=null;tool=tool==HighlightTool?-1:HighlightTool;Invalidate();return;}
         if(i==18){ExtractText();return;}
         if(i>=30&&i<=35){MaskAction(i);return;}
         if(i<=7||i==13||i==14)activeMask=null;
@@ -301,7 +310,7 @@ partial class Editor:Form {
             startingLong=true;
             try{
                 if(area.Width<90||area.Height<100){tip.Show("滚动区域至少需要 90 × 100 像素。",this,area.Location,1800);return;}
-                if(marks.Exists(m=>m.tool!=WaterTool)&&MessageBox.Show(this,"滚动截图将重新采集原始画面，当前标注不会保留。继续吗？","QuickShot",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+                if(marks.Exists(m=>m.tool!=WaterTool&&m.tool!=HighlightShade&&!m.deleted)&&MessageBox.Show(this,"滚动截图将重新采集原始画面，当前标注不会保留。继续吗？","QuickShot",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
                 var r=RectangleToScreen(area);
                 var sc=new LongShot(r,Watermark,Radius,shadow);
                 if(!sc.CanShow){sc.Dispose();tip.Show("请缩小选区，为长图工具栏留出空间。",this,area.Location,1800);return;}

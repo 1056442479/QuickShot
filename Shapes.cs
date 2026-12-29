@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Windows.Forms;
 
 partial class Mark {
-    public bool IsShape {get{return tool==0||tool==1||Segment;}}
+    public bool IsShape {get{return IsHighlight||tool==0||tool==1||Segment;}}
     public bool deleted;
     public Mark shapeTarget;
 
@@ -47,7 +47,7 @@ partial class Editor {
     }
     int ShapeHit(Point p,out Mark target){
         target=null;
-        if((tool!=-1&&!ShapeTool)||!area.Contains(p))return -1;
+        if((tool!=-1&&!ShapeTool&&tool!=HighlightTool)||!area.Contains(p))return -1;
         if(ShapeSelected){
             int h=0;
             foreach(var q in Grips(selected)){
@@ -59,6 +59,7 @@ partial class Editor {
         for(int i=marks.Count-1;i>=0;i--){
             var m=marks[i];
             if(!m.IsShape||m.deleted)continue;
+            if(tool!=-1&&m.IsHighlight!=(tool==HighlightTool))continue;
             if(m.Segment){
                 if(!OnArrow(m,p))continue;
                 target=m;
@@ -68,7 +69,7 @@ partial class Editor {
             }
             int pad=5+m.width/2;
             if(!Rectangle.Inflate(m.Bounds,pad,pad).Contains(p))continue;
-            if(m.tool==1){
+            if(m.tool==1||m.IsHighlight&&m.solid){
                 var box=m.Bounds;
                 if(box.Width<1||box.Height<1)continue;
                 double x=2.0*(p.X-box.X)/box.Width-1,y=2.0*(p.Y-box.Y)/box.Height-1;
@@ -91,8 +92,11 @@ partial class Editor {
         Mark m;shapeGrip=ShapeHit(p,out m);
         if(shapeGrip<0)return false;
         selected=m;tool=m.tool;
-        if(tool==2)arrowFill=m.solid;else if(tool!=11)shapeFill=m.solid;
-        weight=m.width;hue=Math.Max(0,Array.IndexOf(colors,m.color));
+        if(m.IsHighlight)highlightCircle=m.solid;
+        else{
+            if(tool==2)arrowFill=m.solid;else if(tool!=11)shapeFill=m.solid;
+            weight=m.width;hue=Math.Max(0,Array.IndexOf(colors,m.color));
+        }
         var next=shapeGrip==8?Cursors.SizeAll:m.Segment?Cursors.Cross:resizeCursors[shapeGrip];
         if(Cursor!=next)Cursor=next;
         beforeShape=m.Snapshot();anchor=p;Capture=true;Invalidate();return true;
