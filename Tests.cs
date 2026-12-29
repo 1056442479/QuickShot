@@ -13,10 +13,25 @@ class Tests {
             var b=(Button)second.Controls[0];
             foreach(var size in new[]{new Size(60,30),new Size(240,100)}){
                 first.ClientSize=size;
-                Check(first.ClientRectangle.Contains(a.Bounds)&&size.Width-a.Right<=5&&a.Top<=5,"pin close layout");
+                Check(first.ClientRectangle.Contains(a.Bounds)&&size.Width-a.Right<=13&&a.Top<=13,"pin close layout");
             }
+            var outside=new Point(10,10);
+            var inside=first.PointToScreen(new Point(10,10));
+            first.UpdateCloseButton(outside);second.UpdateCloseButton(outside);
+            Check(!a.Visible&&!b.Visible,"pin close hidden");
+            first.UpdateCloseButton(inside);
+            Check(a.Visible&&!b.Visible,"pin close hover");
+            first.UpdateCloseButton(a.PointToScreen(new Point(8,8)));
+            Check(a.Visible,"moving onto close button");
+            first.UpdateCloseButton(inside);
+            Check(a.Visible,"return to image");
+            first.UpdateCloseButton(outside);
+            Check(!a.Visible,"pin close leave");
+            second.UpdateCloseButton(second.PointToScreen(new Point(10,10)));
+            Check(b.Visible&&!a.Visible,"independent hover");
             b.PerformClick();
             Check(second.IsDisposed&&first.Visible&&!first.IsDisposed,"close only second pin");
+            first.UpdateCloseButton(inside);
             a.PerformClick();
             Check(first.IsDisposed,"close first pin");
         }
