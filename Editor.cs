@@ -208,7 +208,11 @@ partial class Editor:Form {
             var next=PointerAt(e.Location,hit);
             if(Cursor!=next)Cursor=next;
             if(hit!=hover){hover=hit;tip.SetToolTip(this,hit>=0&&hit<names.Length?names[hit]:"");Invalidate();}
-            if(area.IsEmpty){TrackTarget(e.Location);Invalidate();}return;
+            if(area.IsEmpty){
+                TrackTarget(e.Location);
+                if(Candidate.IsEmpty)Invalidate();
+            }
+            return;
         }
         if(!pressedTarget.IsEmpty&&(Math.Abs(e.X-anchor.X)>3||Math.Abs(e.Y-anchor.Y)>3))pressedTarget=Rectangle.Empty;
         Point p=new Point(Math.Min(Width,Math.Max(0,e.X)),Math.Min(Height,Math.Max(0,e.Y)));

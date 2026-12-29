@@ -73,6 +73,7 @@ class Tests {
                 using(var highlight=new Editor(new Bitmap(1100,640),new Rectangle(0,0,1100,640),false))highlight.TestHighlights();
                 using(var pin=new Pin(new Bitmap(b),Point.Empty)){pin.Close();}
                 using(var edit=Editor.LongImage(new Bitmap(720,1800),new Rectangle(0,0,1100,640),null,0,false)){edit.TestPan();}
+                Editor.TestControlCache();
                 Editor.TestPictureTools();
                 LongShot.TestDocument();
                 using(var scroll=new LongShot(new Rectangle(10,10,200,220))){scroll.Close();}
@@ -142,6 +143,31 @@ partial class Editor{
         using(var result=Result())if(result.GetPixel(230,220).R!=255||result.GetPixel(10,10).R!=0)
             throw new Exception("overlapping highlights");
         source.Dispose();tip.Dispose();
+    }
+    public static void TestControlCache(){
+        var cache=new ControlCache();
+        var root=new IntPtr(1);
+        var window=new Rectangle(0,0,800,500);
+        var panel=new Rectangle(20,20,500,300);
+        var button=new Rectangle(30,30,120,50);
+        var other=new Rectangle(160,30,120,50);
+        var hits=new System.Collections.Generic.List<Rectangle>{window};
+        cache.Update(root,hits,new Point(40,40),new[]{panel,button});
+        if(hits[0]!=button||hits[1]!=panel||hits[2]!=window)throw new Exception("target order");
+        for(int x=45;x<150;x+=5){
+            hits.Clear();hits.Add(window);
+            cache.Update(root,hits,new Point(x,40),null);
+            if(hits[0]!=button||hits.Count!=3)throw new Exception("control flicker");
+        }
+        hits.Clear();hits.Add(window);
+        cache.Update(root,hits,new Point(180,40),new[]{panel,other});
+        if(hits[0]!=other||hits.Contains(button))throw new Exception("switch control");
+        hits.Clear();hits.Add(window);
+        cache.Update(root,hits,new Point(50,40),null);
+        if(hits[0]!=button)throw new Exception("return to control");
+        hits.Clear();hits.Add(window);
+        cache.Update(new IntPtr(2),hits,new Point(50,40),null);
+        if(hits.Count!=1)throw new Exception("window isolation");
     }
     public static void TestTargets(){
         var display=Screen.PrimaryScreen.Bounds;

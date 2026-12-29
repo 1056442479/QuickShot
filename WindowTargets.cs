@@ -94,6 +94,28 @@ sealed class WindowTargets {
 }
 
 partial class Editor {
+    // Geometry belongs to the frozen screenshot. Keep it only while the
+    // same native window and child bounds are under the pointer.
+    sealed class ControlCache {
+        IntPtr root;
+        Rectangle native;
+        readonly List<Rectangle> known=new List<Rectangle>();
+        public void Update(IntPtr window,List<Rectangle> hits,Point point,IEnumerable<Rectangle> controls){
+            if(window!=root||native!=hits[0]){
+                root=window;native=hits[0];known.Clear();
+            }
+            if(controls!=null)foreach(var box in controls){
+                if(!box.Contains(point)||known.Contains(box))continue;
+                if(known.Count==128)known.RemoveAt(0);
+                known.Add(box);
+            }
+            foreach(var box in known)
+                if(box.Contains(point)&&!hits.Contains(box))hits.Add(box);
+            hits.Sort((a,b)=>((long)a.Width*a.Height).CompareTo((long)b.Width*b.Height));
+        }
+    }
+    readonly ControlCache controlCache=new ControlCache();
+    List<Rectangle> nativeHits;
     WindowTargets targets;
     List<Rectangle> candidates=new List<Rectangle>();
     Point probe,probeOrigin;
@@ -121,12 +143,16 @@ partial class Editor {
            (level>0||Math.Abs(p.X-probeOrigin.X)<=3&&Math.Abs(p.Y-probeOrigin.Y)<=3)){
             probe=p;return;
         }
+        var previous=Candidate;
+        var oldPoint=probe;
         revision++;probeOrigin=probe=p;level=0;
-        candidates=targets.At(PointToScreen(p),out targetRoot);
-        for(int i=0;i<candidates.Count;i++)candidates[i]=ToLocal(candidates[i]);
+        nativeHits=targets.At(PointToScreen(p),out targetRoot).ConvertAll(ToLocal);
+        candidates=new List<Rectangle>(nativeHits);
+        controlCache.Update(targetRoot,candidates,p,null);
         probeTimer.Stop();
         if(targetRoot!=IntPtr.Zero&&!manual)probeTimer.Start();
-        Invalidate();
+        if(previous!=Candidate||(!previous.IsEmpty&&
+            Screen.FromPoint(PointToScreen(oldPoint)).Bounds!=Screen.FromPoint(PointToScreen(p)).Bounds))Invalidate();
     }
     Rectangle ToLocal(Rectangle rect){rect.Offset(-screen.Left,-screen.Top);return rect;}
     void ProbeControls(){
@@ -134,19 +160,17 @@ partial class Editor {
         probeTimer.Stop();
         if(Candidate.IsEmpty||targetRoot==IntPtr.Zero||level!=0)return;
         var point=PointToScreen(probe);
-        var window=candidates[candidates.Count-1];window.Offset(screen.Location);
+        var window=nativeHits[nativeHits.Count-1];window.Offset(screen.Location);
         var root=targetRoot;
         int id=revision;
         probing=true;
         System.Threading.Tasks.Task.Run(()=>WindowTargets.ControlsAt(root,window,point)).ContinueWith(task=>{
             probing=false;
             if(IsDisposed||!IsHandleCreated||task.IsFaulted||revision!=id||Candidate.IsEmpty||Capture)return;
-            foreach(var rect in task.Result){
-                var r=ToLocal(rect);
-                if(r.Contains(probe)&&!candidates.Contains(r))candidates.Add(r);
-            }
-            candidates.Sort((a,b)=>((long)a.Width*a.Height).CompareTo((long)b.Width*b.Height));
-            Invalidate();
+            var previous=Candidate;
+            candidates=new List<Rectangle>(nativeHits);
+            controlCache.Update(root,candidates,probe,task.Result.ConvertAll(ToLocal));
+            if(previous!=Candidate)Invalidate();
         },System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
     }
     bool CycleTarget(bool reverse){
