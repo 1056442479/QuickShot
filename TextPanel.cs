@@ -61,6 +61,11 @@ partial class Editor {
             }
             input.ForeColor=textColor;
             input.BackColor=textColor==Color.White?Color.DimGray:Color.White;
+        }else if(selected!=null){
+            selected.fontSize=textSize;
+            selected.color=textColor;
+            PositionText(selected.a,TextBounds(selected).Size);
+            redo.Clear();
         }
         Invalidate();
     }

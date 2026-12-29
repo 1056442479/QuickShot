@@ -114,6 +114,39 @@ partial class Editor{
             for(int y=285;y<320;y++)for(int x=100;x<330;x++)if(result.GetPixel(x,y).R<100)pixels++;
             if(pixels<15)throw new Exception("export size");
         }
+        var other=marks[2];
+        var label=marks[3];
+        var down=new MouseEventArgs(MouseButtons.Left,1,210,345,0);
+        var move=new MouseEventArgs(MouseButtons.Left,1,520,320,0);
+        OnMouseDown(down);OnMouseMove(move);OnMouseUp(move);
+        if(selected!=label||label.a!=new Point(510,305)||area!=original)throw new Exception("text drag");
+        var twice=new MouseEventArgs(MouseButtons.Left,2,520,320,0);
+        OnMouseDown(twice);OnMouseUp(twice);
+        if(input==null||input.Text!="字号演示")throw new Exception("double click");
+        input.Text="双击编辑";
+        EndText(false);
+        if(selected!=label||marks.Count!=4||label.text!="双击编辑")throw new Exception("text commit");
+        SelectTextMark(null);
+        OnMouseDown(move);OnMouseUp(move);
+        if(selected!=label||input!=null)throw new Exception("single click");
+        var shorter=new MouseEventArgs(MouseButtons.Left,1,rail.X+45,rail.Y+12,0);
+        OnMouseDown(shorter);OnMouseUp(shorter);
+        showColors=true;Toolbar(null);
+        var green=buttons[52];
+        var choose=new MouseEventArgs(MouseButtons.Left,1,green.X+9,green.Y+8,0);
+        OnMouseDown(choose);OnMouseUp(choose);
+        if(label.fontSize!=32||label.color!=swatches[2]||other.fontSize!=18||other.color!=colors[0])
+            throw new Exception("independent style");
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            OnPaint(new PaintEventArgs(g,ClientRectangle));
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/selection.png",ImageFormat.Png);
+        }
+        Type(new Point(400,250),-1);
+        input.Text="直接拖动";
+        inputDown=new Point(404,254);
+        InputMove(input,new MouseEventArgs(MouseButtons.Left,1,34,24,0));
+        OnMouseUp(move);
+        if(input!=null||selected==null||selected.a!=new Point(430,270))throw new Exception("drag from input");
         source.Dispose();tip.Dispose();
     }
 }

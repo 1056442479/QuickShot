@@ -39,7 +39,7 @@ partial class Editor:Form {
             return;
         }
         state=g.Save();g.SetClip(area);
-        PaintMarks(g);g.Restore(state);
+        PaintMarks(g);DrawSelection(g);g.Restore(state);
         using(var p=new Pen(blue,2))g.DrawRectangle(p,area);
         foreach(Point q in Handles()){
             g.FillRectangle(Brushes.White,q.X-4,q.Y-4,8,8);
@@ -59,25 +59,35 @@ partial class Editor:Form {
     }
     void Commit(Mark m){marks.Add(m);redo.Clear();Invalidate();}
     void Type(Point at,int index){
+        selected=null;
         edit=index;
         writing=index<0?new Mark{tool=4,color=textColor,fontSize=textSize,width=1,a=at}:marks[index];
         textSize=writing.fontSize;textColor=writing.color;
         input=new TextBox{Location=writing.a,Font=writing.Font(),ForeColor=writing.color,BackColor=writing.color==Color.White?Color.DimGray:Color.White,Text=writing.text,BorderStyle=BorderStyle.FixedSingle,Width=Math.Max(110,Math.Min(440,area.Right-at.X))};
+        input.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left)inputDown=PointToClient(input.PointToScreen(e.Location));};
+        input.MouseMove+=InputMove;
+        input.MouseUp+=(s,e)=>inputDown=null;
         Controls.Add(input);input.Focus();input.SelectAll();Invalidate();
     }
     void EndText(bool cancel){
         if(input==null)return;
         string t=input.Text;var m=writing;
         var font=input.Font;input.Dispose();font.Dispose();input=null;writing=null;
-        if(!cancel){
+        inputDown=null;
+        if(cancel)SelectTextMark(edit>=0?m:null);
+        else if(string.IsNullOrWhiteSpace(t)){
             if(edit>=0){marks.RemoveAt(edit);redo.Clear();}
-            if(t.Trim().Length>0){m.text=t;m.fontSize=textSize;m.color=textColor;Commit(m);}
+        }else{
+            m.text=t;m.fontSize=textSize;m.color=textColor;
+            if(edit<0)Commit(m);else redo.Clear();
+            SelectTextMark(m);
+            PositionText(m.a,TextBounds(m).Size);
         }
         Focus();Invalidate();
     }
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);
-        if(e.Button==MouseButtons.Right){showColors=false;Capture=false;if(input!=null)EndText(true);else if(tool!=-1){tool=-1;Invalidate();}else Close();return;}
+        if(e.Button==MouseButtons.Right){showColors=false;Capture=false;if(input!=null)EndText(true);else if(tool!=-1){selected=null;tool=-1;Invalidate();}else Close();return;}
         tip.Hide(this);
         if(e.Button!=MouseButtons.Left)return;
         // Recalculate hit regions even if no paint occurred after the last action.
@@ -93,20 +103,20 @@ partial class Editor:Form {
             Invalidate();return;
         }
         showColors=false;
+        bool wasTyping=input!=null;
         EndText(false);
         if(id>=0){Capture=false;Action(id);return;}
-        if(e.Clicks==2&&area.Contains(e.Location)){Action(12);return;}
+        int index=TextAt(e.Location);
+        if(index>=0){
+            if(e.Clicks>=2){Capture=false;Type(marks[index].a,index);}
+            else BeginTextMove(index,e.Location);
+            return;
+        }
+        if(wasTyping&&area.Contains(e.Location)){Capture=false;return;}
+        selected=null;
+        if(e.Clicks==2&&area.Contains(e.Location)&&tool!=4){Action(12);return;}
         anchor=e.Location;prior=area;resize=HandleAt(anchor);moving=false;
         if(resize<0&&area.Contains(anchor)){
-            if(tool==4||tool==-1){
-                for(int i=marks.Count-1;i>=0;i--){
-                    Mark m=marks[i];if(m.tool!=4)continue;
-                    using(var f=m.Font())if(new Rectangle(m.a,TextRenderer.MeasureText(m.text,f)).Contains(anchor)){
-                        if(tool==4){Capture=false;Type(m.a,i);return;}
-                        edit=i;prior=new Rectangle(m.a,Size.Empty);moving=true;dragging=true;Capture=true;return;
-                    }
-                }
-            }
             if(tool==4){Capture=false;Type(anchor,-1);return;}
             if(tool==-1){moving=true;edit=-1;}
             else{
@@ -131,7 +141,7 @@ partial class Editor:Form {
         }
         if(!dragging||e.Button!=MouseButtons.Left){
             int hit=Hit(e.Location),h=HandleAt(e.Location);
-            Cursor=hit>=0?Cursors.Hand:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
+            Cursor=hit>=0?Cursors.Hand:TextAt(e.Location)>=0?Cursors.SizeAll:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
             if(hit!=hover){hover=hit;tip.SetToolTip(this,hit>=0&&hit<names.Length?names[hit]:"");Invalidate();}
             if(area.IsEmpty)Invalidate();return;
         }
@@ -145,7 +155,7 @@ partial class Editor:Form {
             draft.points.Add(p);
         }else if(moving){
             Point q=new Point(Math.Max(0,Math.Min(Width-prior.Width,prior.X+p.X-anchor.X)),Math.Max(0,Math.Min(Height-prior.Height,prior.Y+p.Y-anchor.Y)));
-            if(edit>=0)marks[edit].a=q;else area.Location=q;
+            if(edit>=0)PositionText(q,prior.Size);else area.Location=q;
         }else{
             int x=anchor.X,y=anchor.Y,u=p.X,v=p.Y;
             if(resize>=0){
@@ -187,7 +197,7 @@ partial class Editor:Form {
             if(key==(Keys.Control|Keys.S)){Action(10);return true;}
             if(key==(Keys.Control|Keys.Z)){Action(6);return true;}
             if(key==(Keys.Control|Keys.Y)){Action(7);return true;}
-            if(key==Keys.Space){tool=-1;Invalidate();return true;}
+            if(key==Keys.Space){selected=null;tool=-1;Invalidate();return true;}
         }
         return base.ProcessCmdKey(ref msg,key);
     }
@@ -199,6 +209,7 @@ partial class Editor:Form {
         return result;
     }
     void Action(int i){
+        if(i<=7)selected=null;
         if(i<6)tool=tool==i||(i==5&&tool==6)?-1:i;
         else if(i==6&&marks.Count>0){redo.Push(marks[marks.Count-1]);marks.RemoveAt(marks.Count-1);}
         else if(i==7&&redo.Count>0)marks.Add(redo.Pop());
