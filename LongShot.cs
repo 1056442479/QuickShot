@@ -79,7 +79,9 @@ class LongShot:Form {
     int still;
     Point center;
     IntPtr target;
-    public LongShot(Rectangle r){
+    readonly Mark watermark;
+    public LongShot(Rectangle r,Mark stamp=null){
+        watermark=stamp;
         region=r;center=new Point(r.X+r.Width/2,r.Y+r.Height/2);
         var m=Screen.FromPoint(center).Bounds;
         FormBorderStyle=FormBorderStyle.None;TopMost=true;StartPosition=FormStartPosition.Manual;
@@ -140,7 +142,10 @@ class LongShot:Form {
     void Finish(bool file){
         timer.Stop();Pause();
         if(join.count==0){timer.Start();return;}
-        using(var b=join.Finish()){if(QuickShot.Export(b,file))Close();else timer.Start();}
+        using(var b=join.Finish()){
+            if(watermark!=null)using(var g=Graphics.FromImage(b))Editor.Stamp(g,new Rectangle(Point.Empty,b.Size),watermark.text,watermark.color);
+            if(QuickShot.Export(b,file))Close();else timer.Start();
+        }
     }
     protected override void OnFormClosed(FormClosedEventArgs e){
         timer.Dispose();join.Dispose();QuickShot.busy=false;base.OnFormClosed(e);

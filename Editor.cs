@@ -48,7 +48,13 @@ partial class Editor:Form {
         Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
         if(!dragging)Toolbar(g);
     }
-    void PaintMarks(Graphics g){foreach(var m in marks)if(m!=writing)m.Draw(g,source);if(draft!=null)draft.Draw(g,source);}
+    void PaintMarks(Graphics g){
+        foreach(var m in marks)if(m!=writing&&m.tool!=WaterTool)m.Draw(g,source);
+        if(draft!=null)draft.Draw(g,source);
+        var stamp=Watermark;
+        if(waterInput!=null)Stamp(g,area,waterInput.Text.Trim(),waterColor);
+        else if(stamp!=null)Stamp(g,area,stamp.text,stamp.color);
+    }
     Point[] Handles(){
         var a=area;int x=a.Left+a.Width/2,y=a.Top+a.Height/2;
         return new[]{a.Location,new Point(x,a.Top),new Point(a.Right,a.Top),new Point(a.Left,y),new Point(a.Right,y),new Point(a.Left,a.Bottom),new Point(x,a.Bottom),new Point(a.Right,a.Bottom)};
@@ -87,6 +93,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);
+        if(e.Button==MouseButtons.Right&&waterInput!=null){Capture=false;CloseWater(true);return;}
         if(e.Button==MouseButtons.Right){showColors=false;Capture=false;if(input!=null)EndText(true);else if(tool!=-1){selected=null;tool=-1;Invalidate();}else Close();return;}
         tip.Hide(this);
         if(e.Button!=MouseButtons.Left)return;
@@ -94,6 +101,16 @@ partial class Editor:Form {
         Toolbar(null);
         int id=Hit(e.Location);
         if(id==-2){Capture=false;return;}
+        if(waterInput!=null){
+            Capture=false;
+            if(id>=60){
+                if(id==60)waterPalette=!waterPalette;
+                else{waterColor=swatches[id-61];waterPalette=false;}
+                waterInput.Focus();Invalidate();return;
+            }
+            CloseWater(false);
+            if(id<0||id==13)return;
+        }
         if(id==41){sizingText=true;Capture=true;Slide(e.X);return;}
         if(id==40||id>=50){
             Capture=false;
@@ -185,6 +202,12 @@ partial class Editor:Form {
         if(scrollFirst&&!area.IsEmpty){scrollFirst=false;Action(9);}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(waterInput!=null){
+            if(key==Keys.Escape&&waterPalette){waterPalette=false;Invalidate();return true;}
+            if(key==Keys.Enter||key==Keys.Escape){CloseWater(key==Keys.Escape);return true;}
+            if(key==(Keys.Control|Keys.S)){CloseWater(false);Action(10);return true;}
+            return base.ProcessCmdKey(ref msg,key);
+        }
         if(showColors&&key==Keys.Escape){showColors=false;Invalidate();return true;}
         if(input!=null){
             if(key==Keys.Enter||key==Keys.Escape){EndText(key==Keys.Escape);return true;}
@@ -209,6 +232,7 @@ partial class Editor:Form {
         return result;
     }
     void Action(int i){
+        if(i==13){OpenWater();return;}
         if(i<=7)selected=null;
         if(i<6)tool=tool==i||(i==5&&tool==6)?-1:i;
         else if(i==6&&marks.Count>0){redo.Push(marks[marks.Count-1]);marks.RemoveAt(marks.Count-1);}
@@ -217,9 +241,9 @@ partial class Editor:Form {
         else if(i==8){var p=new Pin(Result(),PointToScreen(area.Location));Close();p.Show();return;}
         else if(i==9){
             if(area.Width<90||area.Height<100){MessageBox.Show(this,"滚动区域至少需要 90 × 100 像素。");return;}
-            if(marks.Count>0&&MessageBox.Show(this,"滚动截图将重新采集原始画面，当前标注不会保留。继续吗？","QuickShot",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+            if(marks.Exists(m=>m.tool!=WaterTool)&&MessageBox.Show(this,"滚动截图将重新采集原始画面，当前标注不会保留。继续吗？","QuickShot",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
             var r=RectangleToScreen(area);
-            var sc=new LongShot(r);Close();QuickShot.busy=true;sc.Show();return;
+            var sc=new LongShot(r,Watermark);Close();QuickShot.busy=true;sc.Show();return;
         }
         else if(i==10||i==12){
             using(var b=Result()){Hide();if(QuickShot.Export(b,i==10))Close();else{Show();Activate();}}return;

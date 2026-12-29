@@ -47,7 +47,7 @@ partial class Editor{
         Action(7);if(marks.Count!=3)throw new Exception("redo");
         using(var b=new Bitmap(1100,640))using(var g=Graphics.FromImage(b)){
             OnPaint(new System.Windows.Forms.PaintEventArgs(g,ClientRectangle));
-            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=24)throw new Exception("buttons");
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")b.Save("bin/fixture.png",ImageFormat.Png);if(buttons.Count!=25)throw new Exception("buttons");
         }
                 using(var r=Result()){
             if(r.Size!=area.Size||r.GetPixel(90,190).R<200||r.GetPixel(90,190).G>120)throw new Exception("crop");
@@ -147,6 +147,45 @@ partial class Editor{
         InputMove(input,new MouseEventArgs(MouseButtons.Left,1,34,24,0));
         OnMouseUp(move);
         if(input!=null||selected==null||selected.a!=new Point(430,270))throw new Exception("drag from input");
+        Toolbar(null);
+        var wmButton=buttons[13];
+        var wmClick=new MouseEventArgs(MouseButtons.Left,1,wmButton.X+7,wmButton.Y+7,0);
+        OnMouseDown(wmClick);OnMouseUp(wmClick);
+        if(waterInput==null||waterInput.MaxLength!=16)throw new Exception("watermark input");
+        waterInput.Text="内部资料";
+        var picker=buttons[60];
+        var menu=new MouseEventArgs(MouseButtons.Left,1,picker.X+7,picker.Y+7,0);
+        OnMouseDown(menu);OnMouseUp(menu);
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            OnPaint(new PaintEventArgs(g,ClientRectangle));
+            if(!waterPalette||!buttons.ContainsKey(67))throw new Exception("watermark palette");
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1"){
+                using(var child=new Bitmap(waterInput.Width,waterInput.Height)){
+                    waterInput.DrawToBitmap(child,waterInput.ClientRectangle);
+                    g.DrawImageUnscaled(child,waterInput.Location);
+                }
+                frame.Save("bin/watermark.png",ImageFormat.Png);
+            }
+        }
+        var tile=buttons[64];
+        var blueClick=new MouseEventArgs(MouseButtons.Left,1,tile.X+9,tile.Y+9,0);
+        OnMouseDown(blueClick);OnMouseUp(blueClick);
+        CloseWater(false);
+        if(Watermark.text!="内部资料"||Watermark.color!=swatches[3]||original!=area)throw new Exception("watermark commit");
+        using(var stamped=Result()){
+            Action(6);
+            if(Watermark!=null)throw new Exception("watermark undo");
+            using(var plain=Result()){
+                int diff=0;
+                for(int x=0;x<area.Width;x+=2)for(int y=0;y<area.Height;y+=2)
+                    if(stamped.GetPixel(x,y)!=plain.GetPixel(x,y))diff++;
+                if(diff<100)throw new Exception("missing watermark");
+            }
+        }
+        Action(7);Action(13);waterInput.Text="取消";CloseWater(true);
+        if(Watermark.text!="内部资料")throw new Exception("watermark cancel");
+        Action(13);waterInput.Clear();CloseWater(false);
+        if(Watermark.text!="")throw new Exception("watermark clear");
         source.Dispose();tip.Dispose();
     }
 }
