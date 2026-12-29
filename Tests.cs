@@ -5,11 +5,27 @@ using System.Drawing.Imaging;
 using System.IO;
 class Tests {
     static void Check(bool ok,string name){if(!ok)throw new Exception(name);}
+    static void TestPinClose(){
+        using(var first=new Pin(new Bitmap(180,96),new Point(80,80)))
+        using(var second=new Pin(new Bitmap(140,80),new Point(290,80))){
+            first.Show();second.Show();
+            var a=(Button)first.Controls[0];
+            var b=(Button)second.Controls[0];
+            foreach(var size in new[]{new Size(60,30),new Size(240,100)}){
+                first.ClientSize=size;
+                Check(first.ClientRectangle.Contains(a.Bounds)&&size.Width-a.Right<=5&&a.Top<=5,"pin close layout");
+            }
+            b.PerformClick();
+            Check(second.IsDisposed&&first.Visible&&!first.IsDisposed,"close only second pin");
+            a.PerformClick();
+            Check(first.IsDisposed,"close first pin");
+        }
+    }
     public static int Run(bool screen){
         try{
             using(var b=new Bitmap(420,730,PixelFormat.Format32bppRgb))
             using(var join=new Stitcher()){
-                if(screen){QuickShot.TestDesktop();LongShot.TestFloating();}if(screen)using(var tiny=QuickShot.Grab(new Rectangle(0,0,1,1))) Check(tiny.Width==1,"screen");Random rng=new Random(23);
+                if(screen){TestPinClose();QuickShot.TestDesktop();LongShot.TestFloating();}if(screen)using(var tiny=QuickShot.Grab(new Rectangle(0,0,1,1))) Check(tiny.Width==1,"screen");Random rng=new Random(23);
                 using(var g=Graphics.FromImage(b)){
                     for(int y=0;y<b.Height;y++)using(var pen=new Pen(Color.FromArgb(rng.Next(256),rng.Next(256),rng.Next(256))))g.DrawLine(pen,0,y,b.Width,y);
                 }

@@ -8,6 +8,30 @@ class Pin:Form {
     static List<Pin> pins=new List<Pin>();
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int index);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int index,int value);
+    sealed class CloseButton:Button {
+        bool hover;
+        public CloseButton(){
+            AccessibleName="关闭这张贴图";Cursor=Cursors.Hand;TabStop=false;
+            FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
+            BackColor=Color.Transparent;DoubleBuffered=true;
+        }
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hover=true;Invalidate();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=false;Invalidate();}
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float d=Width-2,c=(Width-1)/2f,r=d*.17f;
+            if(d<=0)return;
+            using(var fill=new SolidBrush(hover?Color.FromArgb(220,48,57):Color.FromArgb(195,32,40,54)))
+            using(var pen=new Pen(Color.White,Math.Max(1,d*.08f))){
+                g.FillEllipse(fill,.5f,.5f,d,d);
+                g.DrawEllipse(Pens.White,.5f,.5f,d,d);
+                pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+                g.DrawLine(pen,c-r,c-r,c+r,c+r);g.DrawLine(pen,c-r,c+r,c+r,c-r);
+            }
+        }
+    }
+    readonly CloseButton closePin=new CloseButton();
     Bitmap image;
     double scale;
     Point grab;
@@ -22,6 +46,8 @@ class Pin:Form {
         StartPosition=FormStartPosition.Manual;DoubleBuffered=true;
         var screen=Screen.FromPoint(pos).WorkingArea;
         scale=Math.Min(1,Math.Min((double)screen.Width/b.Width,(double)screen.Height/b.Height));
+        Controls.Add(closePin);
+        closePin.Click+=(s,e)=>Close();
         ResizeImage();
         Location=new Point(Math.Max(screen.Left,Math.Min(pos.X,screen.Right-Width)),Math.Max(screen.Top,Math.Min(pos.Y,screen.Bottom-Height)));
         var menu=new ContextMenuStrip();
@@ -37,7 +63,16 @@ class Pin:Form {
         MouseWheel+=(s,e)=>{double old=scale;scale=Math.Max(.01,Math.Min(6,scale*(e.Delta>0?1.1:1/1.1)));ResizeImage();Left+=(int)(e.X*(1-scale/old));Top+=(int)(e.Y*(1-scale/old));};
         DoubleClick+=(s,e)=>Close();
         KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)Close();if(e.Control&&e.KeyCode==Keys.C)FrameStyle.Copy(b);};
-        FormClosed+=(s,e)=>{pins.Remove(this);image.Dispose();menu.Dispose();};
+        Disposed+=(s,e)=>{pins.Remove(this);image.Dispose();menu.Dispose();};
+    }
+    protected override void OnResize(EventArgs e){
+        base.OnResize(e);
+        if(closePin==null)return;
+        int edge=Math.Min(ClientSize.Width,ClientSize.Height);
+        int margin=Math.Min(5,edge/12);
+        int size=Math.Max(1,Math.Min(24,Math.Min(edge-2*margin,Math.Max(12,ClientSize.Width/3))));
+        closePin.SetBounds(ClientSize.Width-margin-size,margin,size,size);
+        closePin.Invalidate();
     }
     void ResizeImage(){Size=new Size(Math.Max(1,(int)(image.Width*scale)),Math.Max(1,(int)(image.Height*scale)));Invalidate();}
     protected override void OnPaint(PaintEventArgs e){e.Graphics.DrawImage(image,ClientRectangle);if(!Image.IsAlphaPixelFormat(image.PixelFormat))e.Graphics.DrawRectangle(Pens.DodgerBlue,0,0,Width-1,Height-1);}
