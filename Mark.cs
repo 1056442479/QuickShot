@@ -3,7 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Collections.Generic;
 class Mark {
-    public int tool,width;
+    public int tool,width,fontSize=18;
     public Color color;
     public Point a,b;
     public string text;
@@ -14,7 +14,8 @@ class Mark {
         if(d<2){p.AddRectangle(r);return p;}
         p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;
     }
-    public Font Font(){return new Font("Microsoft YaHei UI",14+width*3,FontStyle.Bold,GraphicsUnit.Pixel);}
+    public static Font TextFont(int size){return new Font("Microsoft YaHei UI",size,FontStyle.Regular,GraphicsUnit.Pixel);}
+    public Font Font(){return TextFont(fontSize);}
     public void Draw(Graphics g,Bitmap source){
         var r=Bounds;
         using(var p=new Pen(color,width))using(var brush=new SolidBrush(color)){

@@ -85,7 +85,35 @@ partial class Editor{
                 throw new Exception("draw after toolbar change");
             Action(6);
         }
+        Action(4);showColors=true;
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            OnPaint(new PaintEventArgs(g,ClientRectangle));
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/text.png",ImageFormat.Png);
+        }
+        var clickColor=buttons[53];
+        Type(new Point(200,330),-1);
+        input.Text="字号演示";
+        var pick=new MouseEventArgs(MouseButtons.Left,1,clickColor.X+10,clickColor.Y+10,0);
+        OnMouseDown(pick);OnMouseUp(pick);
+        if(input==null||input.ForeColor!=swatches[3]||showColors)throw new Exception("live color");
+        var rail=buttons[41];
+        var begin=new MouseEventArgs(MouseButtons.Left,1,rail.X,rail.Y+12,0);
+        var mid=new MouseEventArgs(MouseButtons.Left,1,rail.X+rail.Width/2,rail.Y+12,0);
+        OnMouseDown(begin);
+        if(textSize!=8)throw new Exception("minimum size");
+        OnMouseMove(mid);OnMouseUp(mid);
+        if(input.Font.Size!=52||input.Text!="字号演示"||weight!=6||area!=original)throw new Exception("live sizing");
+        EndText(false);
+        Type(marks[3].a,3);
+        OnMouseDown(begin);Slide(rail.Right);OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,rail.Right,rail.Y+12,0));
+        if(input.Font.Size!=96)throw new Exception("maximum size");
+        EndText(true);
+        if(marks[3].fontSize!=52||marks[3].color!=swatches[3])throw new Exception("cancel style");
+        using(var result=Result()){
+            int pixels=0;
+            for(int y=285;y<320;y++)for(int x=100;x<330;x++)if(result.GetPixel(x,y).R<100)pixels++;
+            if(pixels<15)throw new Exception("export size");
+        }
         source.Dispose();tip.Dispose();
     }
 }
-

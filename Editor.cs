@@ -60,7 +60,8 @@ partial class Editor:Form {
     void Commit(Mark m){marks.Add(m);redo.Clear();Invalidate();}
     void Type(Point at,int index){
         edit=index;
-        writing=index<0?new Mark{tool=4,color=colors[hue],width=weight,a=at}:marks[index];
+        writing=index<0?new Mark{tool=4,color=textColor,fontSize=textSize,width=1,a=at}:marks[index];
+        textSize=writing.fontSize;textColor=writing.color;
         input=new TextBox{Location=writing.a,Font=writing.Font(),ForeColor=writing.color,BackColor=writing.color==Color.White?Color.DimGray:Color.White,Text=writing.text,BorderStyle=BorderStyle.FixedSingle,Width=Math.Max(110,Math.Min(440,area.Right-at.X))};
         Controls.Add(input);input.Focus();input.SelectAll();Invalidate();
     }
@@ -70,19 +71,29 @@ partial class Editor:Form {
         var font=input.Font;input.Dispose();font.Dispose();input=null;writing=null;
         if(!cancel){
             if(edit>=0){marks.RemoveAt(edit);redo.Clear();}
-            if(t.Trim().Length>0){m.text=t;Commit(m);}
+            if(t.Trim().Length>0){m.text=t;m.fontSize=textSize;m.color=textColor;Commit(m);}
         }
         Focus();Invalidate();
     }
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);
-        if(e.Button==MouseButtons.Right){Capture=false;if(input!=null)EndText(true);else if(tool!=-1){tool=-1;Invalidate();}else Close();return;}
-        EndText(false);tip.Hide(this);
+        if(e.Button==MouseButtons.Right){showColors=false;Capture=false;if(input!=null)EndText(true);else if(tool!=-1){tool=-1;Invalidate();}else Close();return;}
+        tip.Hide(this);
         if(e.Button!=MouseButtons.Left)return;
         // Recalculate hit regions even if no paint occurred after the last action.
         Toolbar(null);
         int id=Hit(e.Location);
         if(id==-2){Capture=false;return;}
+        if(id==41){sizingText=true;Capture=true;Slide(e.X);return;}
+        if(id==40||id>=50){
+            Capture=false;
+            if(id==40)showColors=!showColors;
+            else{textColor=swatches[id-50];showColors=false;ApplyTextStyle();}
+            if(input!=null)input.Focus();
+            Invalidate();return;
+        }
+        showColors=false;
+        EndText(false);
         if(id>=0){Capture=false;Action(id);return;}
         if(e.Clicks==2&&area.Contains(e.Location)){Action(12);return;}
         anchor=e.Location;prior=area;resize=HandleAt(anchor);moving=false;
@@ -112,6 +123,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
+        if(sizingText){Slide(e.X);return;}
         if(pendingSelection&&e.Button==MouseButtons.Left){
             if(Math.Abs(e.X-anchor.X)<4||Math.Abs(e.Y-anchor.Y)<4)return;
             pendingSelection=false;
@@ -148,6 +160,11 @@ partial class Editor:Form {
     }
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
+        if(sizingText){
+            Slide(e.X);sizingText=false;Capture=false;
+            if(input!=null)input.Focus();
+            return;
+        }
         if(e.Button!=MouseButtons.Left)return;
         pendingSelection=false;
         if(!dragging)return;
@@ -158,6 +175,7 @@ partial class Editor:Form {
         if(scrollFirst&&!area.IsEmpty){scrollFirst=false;Action(9);}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(showColors&&key==Keys.Escape){showColors=false;Invalidate();return true;}
         if(input!=null){
             if(key==Keys.Enter||key==Keys.Escape){EndText(key==Keys.Escape);return true;}
             return base.ProcessCmdKey(ref msg,key);

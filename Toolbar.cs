@@ -66,8 +66,9 @@ partial class Editor{
         int width=709;
         int x=Math.Max(monitor.Left,Math.Min(area.Right-width,monitor.Right-width));
         int y=area.Bottom+13;
-        bool above=y+116>monitor.Bottom&&area.Top-127>=monitor.Top;
-        if(above)y=area.Top-65;else y=Math.Min(y,monitor.Bottom-116);
+        int room=tool==4?186:116;
+        bool above=y+room>monitor.Bottom&&area.Top-room-13>=monitor.Top;
+        if(above)y=area.Top-65;else y=Math.Min(y,monitor.Bottom-room);
         bar=new Rectangle(x,y,width,52);if(g!=null)PanelBox(g,bar);int a=x+7,sel=x;
         for(int i=0;i<13;i++){
             if(i==6||i==8||i==11){if(g!=null)g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}
@@ -81,14 +82,15 @@ partial class Editor{
             a+=r.Width+1;
         }
         if(tool<0)return;
+        if(tool==4){TextPanel(g,sel+21,y,above,monitor);return;}
         int pw=tool>=5?240:384;
         int left=Math.Min(sel,monitor.Right-pw),top=above?y-56:y+62;
         palette=new Rectangle(left,top,pw,46);if(g!=null)PanelBox(g,palette);
         for(int i=0;i<3;i++){
             int w=new[]{2,3,6}[i];Rectangle r=new Rectangle(left+6+i*33,top+7,30,32);buttons[15+i]=r;if(g==null)continue;
             if(w==weight)Box(g,r,Color.AliceBlue,12);
-            if(tool==4)Label(g,(14+3*w).ToString(),r,w==weight?blue:ink,14);
-            else g.FillEllipse(w==weight?Brushes.DodgerBlue:Brushes.MidnightBlue,r.X+15-w,r.Y+16-w,w*2,w*2);
+
+            g.FillEllipse(w==weight?Brushes.DodgerBlue:Brushes.MidnightBlue,r.X+15-w,r.Y+16-w,w*2,w*2);
         }
         if(g!=null)g.DrawLine(Pens.Gainsboro,left+110,top+10,left+110,top+36);
         if(tool>=5){
