@@ -68,6 +68,7 @@ partial class Editor {
         int x=Math.Max(monitor.Left,Math.Min(area.Left,monitor.Right-412));
         int y=area.Top-42;
         if(y<monitor.Top)y=area.Top+9;
+        if(longEdit){y=9;x=Math.Max(0,Math.Min(Width-412,area.X));}
         frameBar=new Rectangle(x,y,412,32);
         if(frameBar.IntersectsWith(bar)||frameBar.IntersectsWith(palette)){
             y=Math.Min(bar.Top,palette.IsEmpty?bar.Top:palette.Top)-41;

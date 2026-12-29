@@ -29,7 +29,8 @@ partial class Editor:Form {
     }
     protected override void OnPaint(PaintEventArgs e){
         Graphics g=e.Graphics;
-        g.DrawImageUnscaled(source,0,0);
+        if(longEdit){g.Clear(Color.FromArgb(55,61,73));g.DrawImageUnscaled(source,area.Location);}
+        else g.DrawImageUnscaled(source,0,0);
         g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         var state=g.Save();
         if(area.Width>0&&area.Height>0)using(var path=Mark.Round(area,Radius*2))g.SetClip(path,CombineMode.Exclude);
@@ -45,7 +46,7 @@ partial class Editor:Form {
         state=g.Save();using(var path=Mark.Round(area,Radius*2))g.SetClip(path);
         PaintMarks(g);DrawSelection(g);g.Restore(state);DrawMaskBox(g);
         using(var p=new Pen(blue,2))using(var path=Mark.Round(area,Radius*2))g.DrawPath(p,path);
-        foreach(Point q in Handles()){
+        if(!longEdit)foreach(Point q in Handles()){
             g.FillRectangle(Brushes.White,q.X-4,q.Y-4,8,8);
             g.DrawRectangle(Pens.DodgerBlue,q.X-4,q.Y-4,8,8);
         }
@@ -58,9 +59,9 @@ partial class Editor:Form {
             var m=marks[i];
             if(m.deleted||m.shapeTarget!=null||m==writing||m.tool==WaterTool||m.tool==ClearMasks)continue;
             if(m.IsMask&&(i<start||Removed(m)))continue;
-            m.Draw(g,source);
+            if(longEdit&&m.IsMask)m.DrawMask(g,source,area.Location);else m.Draw(g,source);
         }
-        if(draft!=null)draft.Draw(g,source);
+        if(draft!=null){if(longEdit&&draft.IsMask)draft.DrawMask(g,source,area.Location);else draft.Draw(g,source);}
         var stamp=Watermark;
         if(waterInput!=null)Stamp(g,area,waterInput.Text.Trim(),waterColor);
         else if(stamp!=null)Stamp(g,area,stamp.text,stamp.color);
@@ -71,7 +72,7 @@ partial class Editor:Form {
         return new[]{a.Location,new Point(x,a.Top),new Point(a.Right,a.Top),new Point(a.Left,y),new Point(a.Right,y),new Point(a.Left,a.Bottom),new Point(x,a.Bottom),new Point(a.Right,a.Bottom)};
     }
     int HandleAt(Point p){
-        if(area.IsEmpty)return -1;
+        if(longEdit||area.IsEmpty)return -1;
         int i=0;foreach(var q in Handles()){if(Math.Abs(q.X-p.X)<7&&Math.Abs(q.Y-p.Y)<7)return i;i++;}return -1;
     }
     void Commit(Mark m){marks.Add(m);redo.Clear();Invalidate();}
@@ -137,6 +138,7 @@ partial class Editor:Form {
         bool wasTyping=input!=null;
         EndText(false);
         if(id>=0){Capture=false;Action(id);return;}
+        if(longEdit&&!area.Contains(e.Location)){Capture=false;return;}
         if(MaskMode&&BeginMask(e.Location))return;
         if(tool==NumberTool&&area.Contains(e.Location)&&HandleAt(e.Location)<0){BeginNumber(e.Location);return;}
         int index=TextAt(e.Location);
@@ -152,6 +154,7 @@ partial class Editor:Form {
         anchor=e.Location;prior=area;resize=HandleAt(anchor);moving=false;
         if(resize<0&&area.Contains(anchor)){
             if(tool==4){Capture=false;Type(anchor,-1);return;}
+            if(tool==-1&&longEdit){Capture=false;Invalidate();return;}
             if(tool==-1){moving=true;edit=-1;}
             else{
                 draft=new Mark{solid=ShapeTool&&Filled,a=anchor,b=anchor,tool=tool,width=MaskMode?strength:weight,blur=soft,color=colors[hue]};
@@ -260,7 +263,8 @@ partial class Editor:Form {
             Commit(new Mark{tool=ClearMasks,removed=activeMask});activeMask=null;return true;
         }
         if(key==Keys.Escape){Close();return true;}
-        if(key==(Keys.Control|Keys.A)){area=ClientRectangle;Invalidate();return true;}
+        if(longEdit&&(key==Keys.PageUp||key==Keys.PageDown)){Pan((key==Keys.PageUp?1:-1)*Math.Max(100,Height-300));return true;}
+        if(key==(Keys.Control|Keys.A)&&!longEdit){area=ClientRectangle;Invalidate();return true;}
         if(!area.IsEmpty&&!Capture){
             if(key==Keys.Enter||key==(Keys.Control|Keys.C)){Action(12);return true;}
             if(key==(Keys.Control|Keys.S)){Action(10);return true;}
@@ -271,7 +275,7 @@ partial class Editor:Form {
         return base.ProcessCmdKey(ref msg,key);
     }
     public Bitmap Result(){
-        Bitmap result=source.Clone(area,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        Bitmap result=source.Clone(longEdit?new Rectangle(Point.Empty,source.Size):area,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
         using(Graphics g=Graphics.FromImage(result)){
             g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;g.TranslateTransform(-area.X,-area.Y);PaintMarks(g);
         }
@@ -292,10 +296,14 @@ partial class Editor:Form {
         else if(i==11){Close();return;}
         else if(i==8){var pos=PointToScreen(area.Location);if(shadow)pos.Offset(-FrameStyle.Padding,-FrameStyle.Padding);var p=new Pin(Result(),pos);Close();p.Show();return;}
         else if(i==9){
+            if(longEdit)return;
             if(area.Width<90||area.Height<100){MessageBox.Show(this,"滚动区域至少需要 90 × 100 像素。");return;}
             if(marks.Exists(m=>m.tool!=WaterTool)&&MessageBox.Show(this,"滚动截图将重新采集原始画面，当前标注不会保留。继续吗？","QuickShot",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
             var r=RectangleToScreen(area);
-            var sc=new LongShot(r,Watermark,Radius,shadow);Close();QuickShot.busy=true;sc.Show();return;
+            var sc=new LongShot(r,Watermark,Radius,shadow);
+            if(!sc.CanShow){sc.Dispose();MessageBox.Show(this,"请在选区上方或下方留出 50 像素，或在侧面留出 362 像素放置长图工具栏。");return;}
+            sc.Seed(source,wheelStart);
+            Close();QuickShot.busy=true;sc.Show();return;
         }
         else if(i==10||i==12){
             using(var b=Result()){Hide();if(QuickShot.Export(b,i==10))Close();else{Show();Activate();}}return;

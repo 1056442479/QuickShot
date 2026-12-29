@@ -8,7 +8,7 @@ partial class Mark {
     public bool blur;
     public bool IsMask {get{return tool==5||tool==6;}}
     public Mark removed;
-    public void DrawMask(Graphics g,Bitmap source){
+    public void DrawMask(Graphics g,Bitmap source,Point origin=default(Point)){
         var r=Bounds;
         int d=Math.Max(2,width);
         using(var shape=new GraphicsPath()){
@@ -25,7 +25,7 @@ partial class Mark {
                 r=Rectangle.Ceiling(shape.GetBounds());
                 r.Inflate(1,1);
             }
-            r.Intersect(new Rectangle(Point.Empty,source.Size));
+            r.Intersect(new Rectangle(origin,source.Size));
             if(r.Width<1||r.Height<1)return;
             int step=blur?d*2:d;
             int w=Math.Max(1,(r.Width+step-1)/step),h=Math.Max(1,(r.Height+step-1)/step);
@@ -35,7 +35,7 @@ partial class Mark {
                 using(var down=Graphics.FromImage(reduced)){
                     down.InterpolationMode=InterpolationMode.HighQualityBicubic;
                     down.PixelOffsetMode=PixelOffsetMode.Half;
-                    down.DrawImage(source,new Rectangle(0,0,w,h),r.X,r.Y,r.Width,r.Height,GraphicsUnit.Pixel,wrap);
+                    down.DrawImage(source,new Rectangle(0,0,w,h),r.X-origin.X,r.Y-origin.Y,r.Width,r.Height,GraphicsUnit.Pixel,wrap);
                 }
                 var state=g.Save();
                 if(tool==6)g.SetClip(shape,CombineMode.Intersect);

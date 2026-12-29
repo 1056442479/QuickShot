@@ -66,6 +66,7 @@ partial class Editor{
         if(area.IsEmpty)return;
         Rectangle monitor=Screen.FromPoint(PointToScreen(new Point(area.Right-1,area.Bottom-1))).Bounds;
         monitor.Offset(-screen.X,-screen.Y);
+        if(longEdit)monitor=ClientRectangle;
         bool compact=monitor.Width<830;
         int width=compact?795:830;
         int x=Math.Max(monitor.Left,Math.Min(area.Right-width,monitor.Right-width));
@@ -73,8 +74,10 @@ partial class Editor{
         const int room=186; // Reserve both palette rows so switching tools never moves the bar.
         bool above=y+room>monitor.Bottom&&area.Top-room-45>=monitor.Top;
         if(above)y=area.Top-101;else y=Math.Min(y,monitor.Bottom-room);
+        if(longEdit){above=false;x=Math.Max(0,(Width-width+78)/2);y=Height-room;width-=78;}
         bar=new Rectangle(x,y,width,52);if(g!=null)PanelBox(g,bar);int a=x+7,sel=x;
         foreach(int i in new[]{0,2,3,4,14,5,13,6,7,8,9,18,10,11,12}){
+            if(longEdit&&i==9)continue;
             if(i==6||i==8||i==11){if(g!=null)g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}
             var r=new Rectangle(a,y+7,i==8||i==9||i==12||i==18&&!compact?77:42,38);
             buttons[i]=r;

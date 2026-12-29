@@ -16,6 +16,20 @@ class Tests {
                 foreach(int y in new[]{0,112,238,430})using(var f=b.Clone(new Rectangle(0,y,420,300),b.PixelFormat)){
                     int n=join.Add(f);Check(n>0,"scroll match "+y+" "+n);Check(join.height==y+300,"scroll height");Check(join.Add(f)==0,"duplicate");
                 }
+                using(var reverse=new Stitcher()){
+                    int lo=220,hi=520;
+                    foreach(int pos in new[]{220,120,30,135,210,330,250,180,60,0,170,295,430,310,130,30,150}){
+                        lo=Math.Min(lo,pos);hi=Math.Max(hi,pos+300);
+                        using(var frame=b.Clone(new Rectangle(0,pos,420,300),b.PixelFormat)){
+                            int added=reverse.Add(frame);
+                            Check(added>=0&&reverse.ViewY==pos-lo&&reverse.height==hi-lo,"reverse at "+pos);
+                            Check(reverse.Add(frame)==0,"no duplicate while stopped");
+                        }
+                    }
+                    using(var stitched=reverse.Finish()){
+                        for(int y=0;y<730;y++)Check(stitched.GetPixel(90,y)==b.GetPixel(90,y),"reverse order "+y);
+                    }
+                }
                 using(var result=join.Finish())for(int y=0;y<730;y++)Check(result.GetPixel(25,y)==b.GetPixel(25,y),"pixels");
                 using(var g=Graphics.FromImage(b)){
                     for(int t=0;t<7;t++){
@@ -26,6 +40,8 @@ class Tests {
                 Check(b.GetPixel(10,10)==b.GetPixel(12,12),"mosaic "+b.GetPixel(10,10)+" "+b.GetPixel(12,12));
                 using(var f=new Editor(new Bitmap(1100,640),new Rectangle(0,0,1100,640),false)){f.TestLayout();}
                 using(var pin=new Pin(new Bitmap(b),Point.Empty)){pin.Close();}
+                using(var edit=Editor.LongImage(new Bitmap(720,1800),new Rectangle(0,0,1100,640),null,0,false)){edit.TestPan();}
+                LongShot.TestDocument();
                 using(var scroll=new LongShot(new Rectangle(10,10,200,220))){scroll.Close();}
             }
             return 0;
@@ -33,6 +49,19 @@ class Tests {
     }
 }
 partial class Editor{
+    public void TestPan(){
+        var m=new Mark{a=new Point(area.X+30,area.Y+100),b=new Point(area.X+130,area.Y+210),tool=0,width=3,color=Color.Red};
+        Commit(m);
+        Pan(-900);
+        if(m.a.Y!=area.Y+100)throw new Exception("long editor coordinates");
+        Commit(new Mark{a=new Point(area.X+80,area.Y+1000),b=new Point(area.X+200,area.Y+1100),tool=0,width=3,color=Color.Blue});
+        Pan(600);
+        using(var result=Result()){
+            if(result.Height!=1800||result.GetPixel(30,170).R<220||result.GetPixel(80,1050).B<220)
+                throw new Exception("long editor export");
+        }
+        source.Dispose();tip.Dispose();
+    }
     void CheckPanelsDuringPress(MouseEventArgs press,MouseEventArgs moveTo){
         using(var frame=new Bitmap(1100,640))
         using(var g=Graphics.FromImage(frame)){
@@ -424,5 +453,56 @@ partial class Editor{
         dragShape(880,350,910,310);
         if(selected.tool!=11||selected.b!=new Point(910,310))throw new Exception("line endpoint");
         source.Dispose();tip.Dispose();
+    }
+}
+
+partial class LongShot {
+    public static void TestDocument(){
+        var r=new Rectangle(374,84,764,500);
+        using(var scene=new Bitmap(1200,690))
+        using(var doc=new Bitmap(r.Width,1580,PixelFormat.Format32bppRgb))
+        using(var f=new LongShot(r,null,0,false,new Rectangle(Point.Empty,scene.Size)))
+        using(var font=new Font("Microsoft YaHei UI",18,GraphicsUnit.Pixel))
+        using(var head=new Font("Microsoft YaHei UI",24,FontStyle.Bold,GraphicsUnit.Pixel)){
+            Rectangle previewBox=f.preview;
+            if(!f.CanShow||f.Region.IsVisible(f.center)||previewBox.IntersectsWith(r))throw new Exception("overlay");
+            using(var g=Graphics.FromImage(doc)){
+                g.Clear(Color.White);
+                var headings=new[]{"选取页面内容","上下滚动截图","检查长图预览","编辑与保存"};
+                var body=new[]{"将鼠标放到选区内，直接滚动鼠标滚轮。","向上滚动时，新内容会接到长图顶部。","向下滚动时，新内容会接到长图底部。","滚回已经截取的内容时，不会重复添加。","左侧蓝框会跟随页面移动，显示当前查看的位置。","点击编辑可继续给长图添加文字、箭头和标注。"};
+                for(int section=0;section<4;section++){
+                    int top=section*395;
+                    g.DrawString("0"+(section+1)+"    "+headings[section],head,Brushes.MidnightBlue,35,top+36);
+                    for(int j=0;j<body.Length;j++)g.DrawString(body[(section+j)%body.Length],font,Brushes.DarkSlateGray,35,top+104+41*j);
+                    g.DrawLine(Pens.Gainsboro,35,top+370,725,top+370);
+                }
+            }
+            using(var g=Graphics.FromImage(scene)){
+                g.Clear(Color.LightSlateGray);
+                g.DrawImage(doc,r,new Rectangle(0,400,r.Width,r.Height),GraphicsUnit.Pixel);
+            }
+            f.Seed(scene,0);
+            int minY=400;
+            foreach(int y in new[]{261,137,0,99,312,486,702,904,1080,890,697,480,400}){
+                using(var shot=doc.Clone(new Rectangle(0,y,r.Width,r.Height),doc.PixelFormat)){
+                    minY=Math.Min(minY,y);
+                    if(f.join.Add(shot)<0||f.join.ViewY!=y-minY)throw new Exception("text scroll "+y+" "+f.join.ViewY);
+                }
+            }
+            if(f.join.height!=doc.Height)throw new Exception("document height");
+            using(var final=f.join.Finish()){
+                for(int y=0;y<doc.Height;y++)for(int x=0;x<doc.Width;x+=11)
+                    if(final.GetPixel(x,y)!=doc.GetPixel(x,y))throw new Exception("text seam");
+            }
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1"){
+                using(var frame=new Bitmap(scene.Width,scene.Height)){
+                    f.DrawToBitmap(frame,f.ClientRectangle);
+                    using(var g=Graphics.FromImage(frame))g.DrawImage(doc,r,new Rectangle(0,400,r.Width,r.Height),GraphicsUnit.Pixel);
+                    foreach(Control button in f.Controls)button.DrawToBitmap(frame,button.Bounds);
+                    frame.Save("bin/longshot.png",ImageFormat.Png);
+                }
+            }
+            f.join.Dispose();f.background.Dispose();f.timer.Dispose();
+        }
     }
 }
