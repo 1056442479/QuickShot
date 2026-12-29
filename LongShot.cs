@@ -10,6 +10,66 @@ class Stitcher:IDisposable {
     List<Bitmap> pieces=new List<Bitmap>();
     int[] last,firstView,endView,rejected;
     int seamBias,previousStep;
+    public bool TrackSides;
+    Bitmap initial;
+    int[] baseline;
+    int fixedLeft,fixedRight;
+    void ObserveSides(Bitmap frame,int[] rows){
+        if(!TrackSides)return;
+        if(initial==null){
+            initial=(Bitmap)frame.Clone();baseline=rows;
+            fixedLeft=fixedRight=frame.Width*2/5;
+            return;
+        }
+        // Shrink the stationary margins as soon as scrolling text enters them.
+        for(int x=0;x<columns;x++){
+            int changes=0;
+            for(int i=x;i<rows.Length;i+=columns)
+                if(Math.Abs(rows[i]-baseline[i])>20)changes++;
+            if(changes<Math.Max(5,frame.Height/100))continue;
+            fixedLeft=Math.Min(fixedLeft,Math.Max(0,(x-1)*width/(columns+1)));
+            fixedRight=Math.Min(fixedRight,Math.Max(0,(columns-x-2)*width/(columns+1)));
+        }
+    }
+    void PaintSides(Graphics g,Rectangle frame){
+        if(initial==null||height<=ViewHeight)return;
+        var saved=g.Save();
+        g.TranslateTransform(frame.X,frame.Y);
+        g.ScaleTransform(frame.Width/(float)width,frame.Height/(float)height);
+        if(frame.Width==width)g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+        g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+        PaintSide(g,0,fixedLeft);
+        PaintSide(g,width-fixedRight,fixedRight);
+        g.Restore(saved);
+    }
+    void PaintSide(Graphics g,int x,int w){
+        if(w<64)return;
+        // Preserve navigation once and pin the footer to the bottom. Extend
+        // a quiet horizontal strip between them, not the menu labels.
+        int split=ViewHeight*9/10,best=int.MaxValue;
+        for(int y=ViewHeight*94/100;y>ViewHeight*3/4;y-=2){
+            int cost=0;
+            for(int j=0;j<columns;j++){
+                int px=(j+1)*width/(columns+1);
+                if(px<x||px>=x+w)continue;
+                int i=y*columns+j;
+                cost+=Math.Abs(baseline[i]-baseline[i-columns])+Math.Abs(baseline[i]-baseline[i+columns]);
+                if(j>0)cost+=Math.Abs(baseline[i]-baseline[i-1]);
+            }
+            if(cost<best){best=cost;split=y;}
+        }
+        if(best>200)return;
+        int gap=height-ViewHeight;
+        var head=new Rectangle(x,0,w,split);
+        g.DrawImage(initial,head,head,GraphicsUnit.Pixel);
+        using(var row=initial.Clone(new Rectangle(x,split,w,1),PixelFormat.Format32bppRgb))
+        using(var brush=new TextureBrush(row)){
+            brush.TranslateTransform(x,0);
+            g.FillRectangle(brush,x,split,w,gap);
+        }
+        g.DrawImage(initial,new Rectangle(x,split+gap,w,ViewHeight-split),
+            new Rectangle(x,split,w,ViewHeight-split),GraphicsUnit.Pixel);
+    }
     // Repeated wheel increments often move the page by exactly the same
     // number of pixels. Require a dense exact overlap before skipping search.
     bool RepeatedStep(int[] rows,int h){
@@ -48,6 +108,46 @@ class Stitcher:IDisposable {
     // Viewport Y is relative to the beginning of the assembled document.
     public int ViewY {get;private set;}
     public int ViewHeight {get;private set;}
+    // Vote with moving vertical edge profiles. Static chrome cannot vote
+    // and a fixed-size pool keeps the matching cost bounded on large frames.
+    int EdgeShift(int[] a,int[] b,int h){
+        int range=h*4/5;
+        int[] votes=new int[range*2+1],lo=new int[votes.Length],hi=new int[votes.Length];
+        var buckets=new List<int>[32];
+        int total=0;
+        for(int x=0;x<columns;x++){
+            Array.Clear(buckets,0,buckets.Length);
+            for(int i=columns+x;i<a.Length-columns;i+=columns){
+                if(Math.Abs(a[i]-b[i])<16||Math.Abs(a[i]-a[i-columns])<32)continue;
+                int key=a[i]/16+(a[i]>a[i-columns]?16:0);
+                if(buckets[key]==null)buckets[key]=new List<int>();
+                buckets[key].Add(i);
+            }
+            for(int i=columns+x;i<b.Length-columns;i+=columns){
+                if(Math.Abs(a[i]-b[i])<16||Math.Abs(b[i]-b[i-columns])<32)continue;
+                int key=b[i]/16+(b[i]>b[i-columns]?16:0);
+                var pool=buckets[key];
+                if(pool==null||pool.Count>80)continue;
+                total++;
+                foreach(int k in pool){
+                    int d=(k-i)/columns;
+                    if(Math.Abs(d)>range||Math.Abs(a[k]-b[i])>6||
+                       Math.Abs(a[k-columns]-b[i-columns])>8||Math.Abs(a[k+columns]-b[i+columns])>8)continue;
+                    int slot=d+range,y=i/columns;
+                    if(votes[slot]++==0)lo[slot]=hi[slot]=y;
+                    lo[slot]=Math.Min(lo[slot],y);hi[slot]=Math.Max(hi[slot],y);
+                }
+            }
+        }
+        int best=0,second=0;
+        for(int k=1;k<votes.Length;k++){
+            if(votes[k]>votes[best]){second=votes[best];best=k;}
+            else second=Math.Max(second,votes[k]);
+        }
+        if(votes[best]<Math.Max(20,total/9)||votes[best]<second*2+8||
+           hi[best]-lo[best]<Math.Min(55,h/6))return int.MinValue;
+        return best-range;
+    }
     int Offset(int[] a,int[] b,int h){
         matchScore=0;
         long same=0;
@@ -82,6 +182,11 @@ class Stitcher:IDisposable {
         if(bottom-top<h/3){top=0;bottom=h;}
         int span=bottom-top;
         seamBias=(top-(h-bottom))/2;
+        int shift=EdgeShift(a,b,h);
+        if(shift!=int.MinValue){
+            matchScore=.04*Math.Abs(shift)/h;
+            return shift;
+        }
         // Compare the interior shared by both frames. Ignore stationary fades
         // at the viewport edges and normalize by detail so blank margins
         // cannot outscore aligned text.
@@ -220,6 +325,7 @@ class Stitcher:IDisposable {
         int before=Math.Max(0,-next),after=Math.Max(0,next+b.Height-height);
         int extra=before+after;
         if(height+extra>30000||(long)b.Width*(height+extra)>45000000)return -2;
+        ObserveSides(b,rows);
         previousStep=next-ViewY;
         if(before>0)Extend(b,before,true);
         if(after>0)Extend(b,after,false);
@@ -236,15 +342,16 @@ class Stitcher:IDisposable {
             int top=(int)(y*scale);y+=b.Height;
             g.DrawImage(b,new Rectangle(frame.Left,frame.Top+top,w,Math.Max(1,(int)(y*scale)-top)));
         }
+        PaintSides(g,new Rectangle(frame.Location,new Size(w,Math.Max(1,(int)(height*scale)))));
         using(var p=new Pen(Color.DeepSkyBlue,2))
             g.DrawRectangle(p,frame.Left,frame.Top+(int)(ViewY*scale),w,Math.Max(1,(int)(ViewHeight*scale)));
     }
     public Bitmap Finish(){
         Bitmap b=new Bitmap(width,height,PixelFormat.Format32bppRgb);
-        using(var g=Graphics.FromImage(b)){int y=0;foreach(var part in pieces){g.DrawImageUnscaled(part,0,y);y+=part.Height;}}
+        using(var g=Graphics.FromImage(b)){int y=0;foreach(var part in pieces){g.DrawImageUnscaled(part,0,y);y+=part.Height;}PaintSides(g,new Rectangle(Point.Empty,b.Size));}
         return b;
     }
-    public void Dispose(){foreach(var b in pieces)b.Dispose();pieces.Clear();}
+    public void Dispose(){if(initial!=null)initial.Dispose();foreach(var b in pieces)b.Dispose();pieces.Clear();}
 }
 
 partial class LongShot:Form {
@@ -322,7 +429,7 @@ partial class LongShot:Form {
         pendingWheel=Math.Max(-3600,Math.Min(3600,pendingWheel+delta));
     }
     void AdvanceWheel(){
-        if(pendingWheel==0||waitingForFrame)return;
+        if(pendingWheel==0||waitingForFrame||(DateTime.UtcNow-sentAt).TotalMilliseconds<155)return;
         var pos=Cursor.Position;
         if(!region.Contains(pos)||ModifierKeys!=Keys.None||WindowFromPoint(pos)!=wheelTarget||
            GetAncestor(wheelTarget,2)!=GetForegroundWindow()){
@@ -407,6 +514,7 @@ partial class LongShot:Form {
             message="已为工具栏预留底部空间";
         }
         fullScreen=r.Left==monitor.Left&&r.Right==monitor.Right&&r.Top==monitor.Top&&r.Bottom==monitor.Bottom-50;
+        join.TrackSides=fullScreen;
         region=r;center=new Point(r.X+r.Width/2,r.Y+r.Height/2);
         watermark=stamp;cornerRadius=radius;addShadow=shadow;
         FormBorderStyle=FormBorderStyle.None;TopMost=true;StartPosition=FormStartPosition.Manual;
@@ -461,7 +569,11 @@ partial class LongShot:Form {
             Add("×",227,41,()=>Close());
             Add("✓ 完成",268,70,()=>Finish(0)).ForeColor=blue;
         }
-        timer.Tick+=(s,e)=>TickFrame();
+        timer.Tick+=(s,e)=>{
+            TickFrame();
+            // Schedule from completion, even when sampling exceeded the interval.
+            if(timer.Enabled){timer.Stop();timer.Start();}
+        };
         Shown+=(s,e)=>{
             RegisterHotKey(Handle,401,0x4000,27);
             if(fullScreen&&(firstWheel==0||!region.Contains(Cursor.Position)))Cursor.Position=center;
@@ -529,7 +641,7 @@ partial class LongShot:Form {
         (auto>0?up:down).BackColor=Color.LightBlue;
     }
     void Restart(){
-        pendingWheel=0;waitingForFrame=false;Pause();failedAt=DateTime.MinValue;join.Dispose();join=new Stitcher();ready=false;firstWheel=0;
+        pendingWheel=0;waitingForFrame=false;Pause();failedAt=DateTime.MinValue;join.Dispose();join=new Stitcher{TrackSides=fullScreen};ready=false;firstWheel=0;
         timer.Start();TickFrame();
     }
     void RefreshPreview(){
@@ -561,11 +673,14 @@ partial class LongShot:Form {
             string old=message;
             if(n==-1){
                 if(failedAt==DateTime.MinValue){
-                    failedAt=DateTime.UtcNow;pendingWheel=0;
+                    failedAt=DateTime.UtcNow;
                 }
-                waitingForFrame=false;AdvanceWheel();
+                waitingForFrame=false;
                 if((DateTime.UtcNow-failedAt).TotalMilliseconds>1000){
-                    Pause();message="缺少重叠，请稍回滚";
+                    if(auto!=0)Pause();
+                    if(!message.Contains("缺少"))pendingWheel=0;
+                    else{waitingForFrame=false;wheelLimit=120;AdvanceWheel();}
+                    message="缺少重叠，请稍回滚";
                 }
             }else if(n==-2){
                 pendingWheel=0;Pause();message="已达上限，请保存";
@@ -574,7 +689,7 @@ partial class LongShot:Form {
                 if(waitingForFrame&&Math.Abs(lastWheel)>=120&&(n>0||oldY!=join.ViewY)&&oldHeight>0){
                     int moved=Math.Max(n,Math.Abs(oldY-join.ViewY));
                     int steps=(int)(.55*region.Height*Math.Abs(lastWheel)/(120.0*moved));
-                    wheelLimit=120*Math.Max(1,Math.Min(3,steps));
+                    wheelLimit=120*Math.Max(1,Math.Min(2,steps));
                 }
                 if(n>0||oldY!=join.ViewY||(++stillFrames>=3&&(DateTime.UtcNow-sentAt).TotalMilliseconds>230))
                     waitingForFrame=false;
