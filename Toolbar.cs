@@ -87,6 +87,7 @@ partial class Editor{
         if(tool==WaterTool){WaterPanel(g,sel+21,y,above,monitor);return;}
         if(tool==4||tool==NumberTool){TextPanel(g,sel+21,y,above,monitor);return;}
         if(MaskMode){MaskPanel(g,Math.Max(monitor.Left,Math.Min(sel-260,monitor.Right-620)),above?y-60:y+62);return;}
+        if(tool==2)sel=buttons[0].Left;
         int pw=384;
         int left=Math.Min(sel,monitor.Right-pw),top=above?y-56:y+62;
         palette=new Rectangle(left,top,pw,46);if(g!=null)PanelBox(g,palette);

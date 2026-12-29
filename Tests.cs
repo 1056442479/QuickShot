@@ -46,7 +46,7 @@ partial class Editor{
                 if(panel.IsEmpty||frame.GetPixel(panel.Left+9,panel.Top+6).R<200)
                     throw new Exception("panel hidden during press: "+tool+" "+panel);
             }
-            if(panels[0]!=frameBar||panels[1]!=bar||panels[2]!=palette)throw new Exception("panel moved");
+            if(panels[0]!=frameBar||panels[1]!=bar||panels[2]!=palette)throw new Exception("panel moved "+press.Location);
             OnMouseUp(moveTo??press);
         }
     }
@@ -333,6 +333,56 @@ partial class Editor{
             if(bar!=lowerBar||frameBar!=upperBar||bar.IntersectsWith(frameBar))
                 throw new Exception("bars shifted on tool change");
         }
+        area=original;marks.Clear();redo.Clear();selected=null;tool=0;weight=3;hue=0;
+        using(var canvas=Graphics.FromImage(source))
+        using(var f=new Font("Microsoft YaHei UI",21,GraphicsUnit.Pixel)){
+            canvas.Clear(Color.White);
+            canvas.DrawString("QuickShot    图形标注",f,Brushes.MidnightBlue,150,110);
+            canvas.DrawString("拖动矩形调整位置",f,Brushes.DarkSlateGray,242,252);
+            canvas.DrawString("拖动端点调整方向",f,Brushes.DarkSlateGray,640,185);
+        }
+        Action<int,int,int,int> dragShape=(x1,y1,x2,y2)=>{
+            CheckPanelsDuringPress(new MouseEventArgs(MouseButtons.Left,1,x1,y1,0),
+                new MouseEventArgs(MouseButtons.Left,1,x2,y2,0));
+        };
+        dragShape(170,170,390,260);
+        Mark rect=selected;
+        if(rect==null||rect.tool!=0||Grips(rect).Length!=8)throw new Exception("select rectangle");
+        dragShape(300,220,340,270);
+        if(rect.a!=new Point(210,220)||rect.b!=new Point(430,310))throw new Exception("move rectangle");
+        dragShape(430,310,452,318);
+        dragShape(331,220,331,215);
+        if(rect.Bounds!=new Rectangle(210,215,242,103))throw new Exception("resize rectangle");
+        Action(24);Action(17);
+        if(rect.width!=6||rect.color!=colors[4])throw new Exception("rectangle style");
+        Action(2);Action(16);Action(20);
+        dragShape(640,290,500,290);
+        Mark arrow=selected;
+        if(arrow==null||arrow.tool!=2||Grips(arrow).Length!=2)throw new Exception("arrow select");
+        dragShape(570,290,550,270);
+        if(arrow.a!=new Point(620,270)||arrow.b!=new Point(480,270))throw new Exception("move arrow");
+        dragShape(620,270,715,235);
+        if(arrow.a!=new Point(715,235)||arrow.b!=new Point(480,270))throw new Exception("arrow tail");
+        dragShape(480,270,470,295);
+        if(arrow.b!=new Point(470,295)||arrow.a!=new Point(715,235))throw new Exception("arrow tip");
+        Action(17);Action(21);
+        if(arrow.width!=6||arrow.color!=colors[1]||rect.color!=colors[4])throw new Exception("arrow style");
+        using(var frame=new Bitmap(1100,640))using(var g=Graphics.FromImage(frame)){
+            OnPaint(new PaintEventArgs(g,ClientRectangle));
+            if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")frame.Save("bin/shapes.png",ImageFormat.Png);
+        }
+        ProcessCmdKey(ref keyMsg,Keys.Delete);
+        if(!arrow.deleted||rect.deleted)throw new Exception("delete arrow");
+        Action(6);if(arrow.deleted)throw new Exception("undo delete");
+        Action(7);if(!arrow.deleted)throw new Exception("redo delete");
+        Action(6);Action(6);Action(6);Action(6);
+        if(arrow.b!=new Point(480,270)||arrow.color!=colors[0]||arrow.width!=3)throw new Exception("undo geometry and style");
+        Action(7);Action(7);Action(7);
+        dragShape(210,265,210,265);
+        if(selected!=rect||tool!=0)throw new Exception("reselect rectangle");
+        ProcessCmdKey(ref keyMsg,Keys.Delete);
+        if(!rect.deleted||arrow.deleted||area!=original)throw new Exception("delete rectangle");
+        using(var result=Result())if(result.GetPixel(110,185).R<240)throw new Exception("deleted shape exported");
         source.Dispose();tip.Dispose();
     }
 }

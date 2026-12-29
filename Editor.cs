@@ -55,7 +55,7 @@ partial class Editor:Form {
         int start=MaskStart;
         for(int i=0;i<marks.Count;i++){
             var m=marks[i];
-            if(m==writing||m.tool==WaterTool||m.tool==ClearMasks)continue;
+            if(m.deleted||m.shapeTarget!=null||m==writing||m.tool==WaterTool||m.tool==ClearMasks)continue;
             if(m.IsMask&&(i<start||Removed(m)))continue;
             m.Draw(g,source);
         }
@@ -144,6 +144,7 @@ partial class Editor:Form {
             return;
         }
         if(wasTyping&&area.Contains(e.Location)){Capture=false;return;}
+        if(BeginShape(e.Location))return;
         selected=null;
         if(e.Clicks==2&&area.Contains(e.Location)&&tool!=4&&!MaskMode){Action(12);return;}
         anchor=e.Location;prior=area;resize=HandleAt(anchor);moving=false;
@@ -164,6 +165,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
+        if(beforeShape!=null){AdjustShape(e.Location);return;}
         if(adjustMask){AdjustMask(e.Location);return;}
         if(maskSlide){SlideMask(e.X);return;}
         if(slidingCorner){ChangeRadius(e.X);return;}
@@ -176,6 +178,7 @@ partial class Editor:Form {
         if(!dragging||e.Button!=MouseButtons.Left){
             int hit=Hit(e.Location),h=HandleAt(e.Location);
             Cursor=frameBar.Contains(e.Location)?Cursors.Hand:hit>=0?Cursors.Hand:(NumberAt(e.Location)!=null||TextAt(e.Location)>=0)?Cursors.SizeAll:h>=0?new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[h]:area.Contains(e.Location)&&tool==-1?Cursors.SizeAll:Cursors.Cross;
+            if(hit==-1&&!frameBar.Contains(e.Location))Cursor=ShapeCursor(e.Location)??Cursor;
             if(tool==5&&hit==-1){
                 Mark m;int handle=MaskHit(e.Location,out m);
                 if(handle>=0)Cursor=handle==8?Cursors.SizeAll:new[]{Cursors.SizeNWSE,Cursors.SizeNS,Cursors.SizeNESW,Cursors.SizeWE,Cursors.SizeWE,Cursors.SizeNESW,Cursors.SizeNS,Cursors.SizeNWSE}[handle];
@@ -186,6 +189,7 @@ partial class Editor:Form {
         Point p=new Point(Math.Min(Width,Math.Max(0,e.X)),Math.Min(Height,Math.Max(0,e.Y)));
         if(draft!=null){
             if(draft.IsMask)p=InArea(p);
+            if(draft.IsShape)p=ShapePoint(p);
             draft.b=p;
             if(tool==6){
                 Point last=draft.points[draft.points.Count-1];int n=Math.Max(Math.Abs(p.X-last.X),Math.Abs(p.Y-last.Y))/weight;
@@ -209,6 +213,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
+        if(beforeShape!=null){AdjustShape(e.Location);FinishShape();Capture=false;return;}
         if(adjustMask||maskSlide){
             if(adjustMask)AdjustMask(e.Location);else SlideMask(e.X);
             adjustMask=maskSlide=false;Capture=false;return;
@@ -224,9 +229,10 @@ partial class Editor:Form {
         if(!dragging)return;
         dragging=false;Capture=false;moving=false;resize=-1;
         if(draft!=null){
-            if(tool==5?draft.Bounds.Width>0&&draft.Bounds.Height>0:draft.a!=draft.b||tool==6||tool==3){
+            if(tool==5||tool==0?draft.Bounds.Width>0&&draft.Bounds.Height>0:draft.a!=draft.b||tool==6||tool==3){
                 Commit(draft);
                 if(draft.IsMask)activeMask=draft;
+                if(draft.IsShape)selected=draft;
             }
             draft=null;
         }
@@ -245,6 +251,9 @@ partial class Editor:Form {
         if(input!=null){
             if(key==Keys.Enter||key==Keys.Escape){EndText(key==Keys.Escape);return true;}
             return base.ProcessCmdKey(ref msg,key);
+        }
+        if(key==Keys.Delete&&ShapeSelected&&!Capture){
+            var change=selected.Snapshot();selected.deleted=true;selected=null;Commit(change);return true;
         }
         if(key==Keys.Delete&&MaskMode&&activeMask!=null&&!Capture){
             Commit(new Mark{tool=ClearMasks,removed=activeMask});activeMask=null;return true;
@@ -275,8 +284,8 @@ partial class Editor:Form {
         if(i==13){OpenWater();return;}
         if(i<=7)selected=null;
         if(i<6)tool=tool==i||(i==5&&tool==6)?-1:i;
-        else if(i==6&&marks.Count>0){redo.Push(marks[marks.Count-1]);marks.RemoveAt(marks.Count-1);}
-        else if(i==7&&redo.Count>0)marks.Add(redo.Pop());
+        else if(i==6&&marks.Count>0){marks[marks.Count-1].SwapShape();redo.Push(marks[marks.Count-1]);marks.RemoveAt(marks.Count-1);}
+        else if(i==7&&redo.Count>0){var m=redo.Pop();m.SwapShape();marks.Add(m);}
         else if(i==11){Close();return;}
         else if(i==8){var pos=PointToScreen(area.Location);if(shadow)pos.Offset(-FrameStyle.Padding,-FrameStyle.Padding);var p=new Pin(Result(),pos);Close();p.Show();return;}
         else if(i==9){
@@ -289,6 +298,12 @@ partial class Editor:Form {
             using(var b=Result()){Hide();if(QuickShot.Export(b,i==10))Close();else{Show();Activate();}}return;
         }
 
+        else if(i>=15&&i<=27&&ShapeSelected){
+            var change=selected.Snapshot();
+            if(i>=20){hue=i-20;selected.color=colors[hue];}
+            else{weight=new[]{2,3,6}[i-15];selected.width=weight;}
+            if(change.IsChanged())Commit(change);
+        }
         else if(i>=20)hue=i-20;
         else if(i>=15)weight=new[]{2,3,6}[i-15];
         Invalidate();
