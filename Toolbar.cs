@@ -1,0 +1,95 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+using System.Collections.Generic;
+
+partial class Editor{
+    static Color blue=Color.FromArgb(32,108,245),ink=Color.FromArgb(31,44,67);
+    static Color[] colors={Color.FromArgb(240,68,56),Color.DarkOrange,Color.Gold,Color.MediumSeaGreen,Color.DodgerBlue,Color.MediumPurple,ink,Color.White};
+    string[] names={"矩形","椭圆","箭头","画笔","文字","马赛克","撤销 Ctrl+Z","重做 Ctrl+Y","固定贴图","滚动截图","保存 Ctrl+S","取消 Esc","完成 Enter"};
+    Dictionary<int,Rectangle> buttons=new Dictionary<int,Rectangle>();
+    ToolTip tip=new ToolTip{InitialDelay=300,ReshowDelay=80};
+    int hover=-1;
+    int Hit(Point p){foreach(var kv in buttons)if(kv.Value.Contains(p))return kv.Key;return -1;}
+    void Box(Graphics g,Rectangle r,Color color,int d){
+        using(var b=new SolidBrush(color))using(var path=Mark.Round(r,d))g.FillPath(b,path);
+    }
+    void Label(Graphics g,string s,Rectangle r,Color color,int size){
+        using(var f=new Font("Microsoft YaHei UI",size,FontStyle.Regular,GraphicsUnit.Pixel))
+        TextRenderer.DrawText(g,s,f,r,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+    }
+    void Badge(Graphics g,string s,int x,int y){
+        int w=s.Length>16?315:132;
+        var r=new Rectangle(Math.Max(0,Math.Min(Width-w,x)),Math.Max(0,Math.Min(Height-30,y)),w,27);
+        Box(g,r,ink,11);Label(g,s,r,Color.White,14);
+    }
+    void PanelBox(Graphics g,Rectangle r){
+        for(int i=7;i>0;i--){var a=Rectangle.Inflate(r,i,i);a.Offset(0,3);Box(g,a,Color.FromArgb(7,5,15,30),22);}
+        Box(g,r,Color.White,20);
+    }
+    void IconDraw(Graphics g,int id,Rectangle r,Color c){
+        int x=r.X+12,y=r.Y+10;
+        var st=g.Save();g.TranslateTransform(x,y);
+        using(var p=new Pen(c,1.9f))using(var b=new SolidBrush(c)){
+            p.StartCap=p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;
+            switch(id){
+                case 0:using(var path=Mark.Round(new Rectangle(0,3,18,13),5))g.DrawPath(p,path);break;
+                case 1:g.DrawEllipse(p,0,2,18,14);break;
+                case 2:g.DrawLine(p,1,17,17,1);g.DrawLine(p,8,1,17,1);g.DrawLine(p,17,1,17,10);break;
+                case 3:g.DrawPolygon(p,new[]{new Point(0,18),new Point(2,12),new Point(14,0),new Point(18,4),new Point(6,16)});g.DrawLine(p,11,3,15,7);break;
+                case 4:g.DrawLine(p,2,2,16,2);g.DrawLine(p,9,2,9,17);g.DrawLine(p,5,17,13,17);break;
+                case 5:for(int j=0;j<9;j++)if(j%2==0)g.FillRectangle(b,j%3*6,j/3*6,6,6);g.DrawRectangle(Pens.LightSlateGray,0,0,18,18);break;
+                case 6:case 7:if(id==7){g.TranslateTransform(18,0);g.ScaleTransform(-1,1);}g.DrawBezier(p,1,7,12,7,17,6,17,16);g.DrawLine(p,1,7,7,1);g.DrawLine(p,1,7,7,13);break;
+                case 8:g.DrawLine(p,0,18,6,12);g.DrawPolygon(p,new[]{new Point(2,8),new Point(7,7),new Point(12,1),new Point(17,6),new Point(11,11),new Point(10,16)});break;
+                case 9:g.DrawLine(p,2,0,16,0);g.DrawLine(p,2,18,16,18);g.DrawLine(p,9,4,9,14);g.DrawLine(p,5,8,9,4);g.DrawLine(p,9,4,13,8);g.DrawLine(p,5,10,9,14);g.DrawLine(p,9,14,13,10);break;
+                case 10:g.DrawLines(p,new[]{new Point(1,13),new Point(1,17),new Point(17,17),new Point(17,13)});g.DrawLine(p,9,0,9,12);g.DrawLine(p,4,7,9,12);g.DrawLine(p,9,12,14,7);break;
+                case 11:g.DrawLine(p,2,2,16,16);g.DrawLine(p,16,2,2,16);break;
+                case 12:g.DrawLine(p,0,10,6,16);g.DrawLine(p,6,16,18,3);break;
+            }
+        }
+        g.Restore(st);
+        if(r.Width>50)Label(g,id==8?"固定":id==9?"滚动":"完成",new Rectangle(r.X+33,r.Y,39,r.Height),c,14);
+    }
+    void Toolbar(Graphics g){
+        Rectangle monitor=Screen.FromPoint(PointToScreen(new Point(area.Right-1,area.Bottom-1))).Bounds;
+        monitor.Offset(-screen.X,-screen.Y);
+        int width=709;
+        int x=Math.Max(monitor.Left,Math.Min(area.Right-width,monitor.Right-width));
+        int y=area.Bottom+13;
+        bool above=y+116>monitor.Bottom&&area.Top-127>=monitor.Top;
+        if(above)y=area.Top-65;else y=Math.Min(y,monitor.Bottom-116);
+        PanelBox(g,new Rectangle(x,y,width,52));int a=x+7,sel=x;
+        for(int i=0;i<13;i++){
+            if(i==6||i==8||i==11){g.DrawLine(Pens.Gainsboro,a+5,y+14,a+5,y+38);a+=11;}
+            var r=new Rectangle(a,y+7,i==8||i==9||i==12?77:42,38);
+            buttons[i]=r;
+            bool active=i<6&&(i==tool||i==5&&tool==6);
+            if(active)sel=a;
+            if(active||hover==i||i==12)Box(g,r,i==12?blue:Color.AliceBlue,13);
+            IconDraw(g,i,r,i==12?Color.White:(i==6&&marks.Count==0||i==7&&redo.Count==0)?Color.LightGray:active||hover==i?blue:ink);
+            a+=r.Width+1;
+        }
+        if(tool<0)return;
+        int pw=tool>=5?240:384;
+        int left=Math.Min(sel,monitor.Right-pw),top=above?y-56:y+62;
+        PanelBox(g,new Rectangle(left,top,pw,46));
+        for(int i=0;i<3;i++){
+            int w=new[]{2,3,6}[i];Rectangle r=new Rectangle(left+6+i*33,top+7,30,32);buttons[15+i]=r;
+            if(w==weight)Box(g,r,Color.AliceBlue,12);
+            if(tool==4)Label(g,(14+3*w).ToString(),r,w==weight?blue:ink,14);
+            else g.FillEllipse(w==weight?Brushes.DodgerBlue:Brushes.MidnightBlue,r.X+15-w,r.Y+16-w,w*2,w*2);
+        }
+        g.DrawLine(Pens.Gainsboro,left+110,top+10,left+110,top+36);
+        if(tool>=5){
+            for(int i=0;i<2;i++){var r=new Rectangle(left+116+i*57,top+7,55,32);buttons[30+i]=r;
+                if(tool==5+i)Box(g,r,Color.AliceBlue,12);Label(g,i==0?"框选":"涂抹",r,tool==5+i?blue:ink,14);}
+        }else for(int i=0;i<colors.Length;i++){
+            int cx=left+135+i*33,cy=top+23;buttons[20+i]=new Rectangle(cx-15,cy-15,30,30);
+            using(var brush=new SolidBrush(colors[i]))g.FillEllipse(brush,cx-9,cy-9,18,18);
+            if(i==7)g.DrawEllipse(Pens.Silver,cx-9,cy-9,18,18);
+            if(i==hue)using(var pen=new Pen(i==7?Color.SlateGray:colors[i],2))g.DrawEllipse(pen,cx-12,cy-12,24,24);
+        }
+    }
+}
+
