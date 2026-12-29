@@ -457,6 +457,47 @@ partial class Editor{
 }
 
 partial class LongShot {
+    public static void TestBurst(){
+        var bounds=Screen.PrimaryScreen.Bounds;
+        var previous=Cursor.Position;
+        var area=new Rectangle(bounds.Left+100,bounds.Top+60,Math.Min(bounds.Width-200,1088),Math.Min(bounds.Height-150,600));
+        using(var host=new Form{FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=bounds,TopMost=true,ShowInTaskbar=false})
+        using(var list=new ListBox{Dock=DockStyle.Fill,IntegralHeight=false,Font=new Font("Segoe UI",15)})
+        using(var sc=new LongShot(area,null,0,false,bounds)){
+            try{
+                host.Controls.Add(list);
+                var rng=new Random(159);
+                for(int i=0;i<800;i++)list.Items.Add(i+"     "+rng.Next()+"    "+rng.Next()+"    "+rng.Next()+"    "+rng.Next());
+                host.Show();list.Focus();list.TopIndex=350;host.Refresh();
+                Application.DoEvents();System.Threading.Thread.Sleep(150);
+                Cursor.Position=sc.center;
+                if(WindowFromPoint(sc.center)!=list.Handle)throw new Exception("burst window obscured");
+                using(var screen=QuickShot.Grab(bounds))sc.Seed(screen,0);
+                sc.Show();Application.DoEvents();
+                int lo=350,hi=350;
+                foreach(int burst in new[]{-16,24,-18,10}){
+                    if(WindowFromPoint(sc.center)!=list.Handle||GetForegroundWindow()!=host.Handle)
+                        throw new Exception("burst test lost focus");
+                    int start=list.TopIndex;
+                    for(int i=0;i<Math.Abs(burst);i++)
+                        mouse_event(0x800,0,0,Math.Sign(burst)*120,UIntPtr.Zero);
+                    var watch=System.Diagnostics.Stopwatch.StartNew();
+                    int expected=start-burst*SystemInformation.MouseWheelScrollLines;
+                    while(watch.ElapsedMilliseconds<5000){
+                        Application.DoEvents();System.Threading.Thread.Sleep(5);
+                        if(list.TopIndex==expected&&sc.join.ViewY==(expected-Math.Min(lo,expected))*list.ItemHeight&&
+                           sc.join.height==area.Height+(Math.Max(hi,expected)-Math.Min(lo,expected))*list.ItemHeight&&watch.ElapsedMilliseconds>200)break;
+                    }
+                    lo=Math.Min(lo,expected);hi=Math.Max(hi,expected);
+                    string result="burst "+burst+" list "+list.TopIndex+" expected "+expected+" view "+sc.join.ViewY+" height "+sc.join.height+" expected "+(area.Height+(hi-lo)*list.ItemHeight)+" ms "+watch.ElapsedMilliseconds;
+                    Console.WriteLine(result);
+                    if(list.TopIndex!=expected||sc.join.ViewY!=(expected-lo)*list.ItemHeight||sc.join.height!=area.Height+(hi-lo)*list.ItemHeight)
+                        throw new Exception(result);
+                }
+            }finally{sc.Close();host.Close();Cursor.Position=previous;}
+        }
+    }
+
     // Exercise the same automatic wheel path against a real Win32 list.
     public static void TestFullScroll(){
         var bounds=Screen.PrimaryScreen.Bounds;

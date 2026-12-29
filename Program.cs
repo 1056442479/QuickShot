@@ -26,7 +26,7 @@ class QuickShot:Form {
         Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length>0 && args[0]=="--test") return Tests.Run(args.Length>1 && args[1]=="--screen");
         if(args.Length>0 && args[0]=="--scroll-test"){
-            try{LongShot.TestFullScroll();return 0;}
+            try{LongShot.TestBurst();LongShot.TestFullScroll();return 0;}
             catch(Exception e){File.WriteAllText("test-error.log",e.ToString());return 1;}
         }
         if(args.Length>0 && args[0]=="--ocr-test")return OcrTests.Run();

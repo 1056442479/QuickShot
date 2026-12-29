@@ -9,7 +9,23 @@ class Stitcher:IDisposable {
     const int columns=96;
     List<Bitmap> pieces=new List<Bitmap>();
     int[] last,firstView,endView,rejected;
-    int seamBias;
+    int seamBias,previousStep;
+    // Repeated wheel increments often move the page by exactly the same
+    // number of pixels. Require a dense exact overlap before skipping search.
+    bool RepeatedStep(int[] rows,int h){
+        int distance=Math.Abs(previousStep);
+        if(distance==0||distance>h*3/5)return false;
+        int margin=h/12,detail=0;
+        for(int y=margin;y<h-distance-margin;y++){
+            int a=(y+Math.Max(0,previousStep))*columns;
+            int b=(y+Math.Max(0,-previousStep))*columns;
+            for(int x=0;x<columns;x++){
+                if(last[a+x]!=rows[b+x])return false;
+                if(x>0&&Math.Abs(rows[b+x]-rows[b+x-1])>32)detail++;
+            }
+        }
+        return detail>180;
+    }
     double matchScore;
     bool ambiguousText;
     public int height,width;
@@ -179,10 +195,12 @@ class Stitcher:IDisposable {
         var rows=Read(b);
         if(rejected!=null&&System.Linq.Enumerable.SequenceEqual(rejected,rows))return -1;
         int origin=ViewY;
-        int delta=last==null?0:Offset(last,rows,b.Height);
+        if(last!=null&&System.Linq.Enumerable.SequenceEqual(last,rows))return 0;
+        bool repeated=last!=null&&RepeatedStep(rows,b.Height);
+        int delta=last==null?0:repeated?previousStep:Offset(last,rows,b.Height);
         // After a fast reversal compare both document ends as well. A small
         // matching fragment of a repeated paragraph can be a false positive.
-        if(last!=null&&(delta==int.MinValue||matchScore>.045)){
+        if(last!=null&&!repeated&&(delta==int.MinValue||matchScore>.045)){
             double best=delta==int.MinValue?double.MaxValue:matchScore;
             int bias=seamBias;
             foreach(var anchor in new[]{firstView,endView}){
@@ -202,6 +220,7 @@ class Stitcher:IDisposable {
         int before=Math.Max(0,-next),after=Math.Max(0,next+b.Height-height);
         int extra=before+after;
         if(height+extra>30000||(long)b.Width*(height+extra)>45000000)return -2;
+        previousStep=next-ViewY;
         if(before>0)Extend(b,before,true);
         if(after>0)Extend(b,after,false);
         if(last==null||before>0)firstView=rows;
@@ -237,6 +256,84 @@ partial class LongShot:Form {
     [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
     [DllImport("user32.dll")]static extern bool PostMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
+    // Only pace vertical wheel input over the current capture. Leave keyboard,
+    // clicks, modified gestures and wheels outside the selection untouched.
+    delegate IntPtr WheelProc(int code,IntPtr message,IntPtr data);
+    [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id,WheelProc proc,IntPtr module,uint thread);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook,int code,IntPtr msg,IntPtr data);
+    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+    [StructLayout(LayoutKind.Sequential)]
+    struct WheelData {public Point location; public int data,flags,time; public UIntPtr extra;}
+    static readonly UIntPtr ownWheel=new UIntPtr(0x5153574c);
+    Control wheelPump;
+    int pendingWheel,lastWheel,wheelLimit=120,stillFrames;
+    bool waitingForFrame,previewDirty;
+    DateTime lastPreview;
+    DateTime sentAt;
+    IntPtr wheelTarget;
+    [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
+    void BeginWheel(){
+        if(wheelPump!=null)return;
+        // The low-level callback must not wait for GDI capture or repaint.
+        // Run it on a small message pump and marshal only wheel deltas.
+        IntPtr page=GetForegroundWindow();
+        var started=new System.Threading.ManualResetEventSlim();
+        var thread=new System.Threading.Thread(()=>{
+            using(var pump=new Control()){
+                var handle=pump.Handle;
+                WheelProc proc=(code,message,data)=>{
+                    if(code>=0&&message==new IntPtr(0x20a)&&GetForegroundWindow()==page){
+                        var ev=(WheelData)Marshal.PtrToStructure(data,typeof(WheelData));
+                        if(ev.extra!=ownWheel&&region.Contains(ev.location)&&
+                           GetAsyncKeyState(16)>=0&&GetAsyncKeyState(17)>=0&&GetAsyncKeyState(18)>=0){
+                            try{
+                                BeginInvoke((Action)(()=>{
+                                    if(wheelPump!=pump||!timer.Enabled)return;
+                                    var dest=WindowFromPoint(ev.location);
+                                    if(dest!=IntPtr.Zero&&GetAncestor(dest,2)==page)
+                                        QueueWheel(dest,ev.data>>16);
+                                }));
+                                return new IntPtr(1);
+                            }catch(InvalidOperationException){}
+                        }
+                    }
+                    return CallNextHookEx(IntPtr.Zero,code,message,data);
+                };
+                var hook=SetWindowsHookEx(14,proc,GetModuleHandle(null),0);
+                if(hook!=IntPtr.Zero)wheelPump=pump;
+                started.Set();
+                if(hook==IntPtr.Zero)return;
+                try{Application.Run();}
+                finally{UnhookWindowsHookEx(hook);GC.KeepAlive(proc);}
+            }
+        });
+        thread.IsBackground=true;
+        thread.Start();started.Wait();
+    }
+    void EndWheel(){
+        var pump=wheelPump;wheelPump=null;
+        if(pump!=null)pump.BeginInvoke((Action)Application.ExitThread);
+        pendingWheel=0;waitingForFrame=false;
+    }
+    void QueueWheel(IntPtr dest,int delta){
+        if(wheelTarget!=dest||Math.Sign(delta)!=Math.Sign(pendingWheel))pendingWheel=0;
+        wheelTarget=dest;
+        pendingWheel=Math.Max(-3600,Math.Min(3600,pendingWheel+delta));
+    }
+    void AdvanceWheel(){
+        if(pendingWheel==0||waitingForFrame)return;
+        var pos=Cursor.Position;
+        if(!region.Contains(pos)||ModifierKeys!=Keys.None||WindowFromPoint(pos)!=wheelTarget||
+           GetAncestor(wheelTarget,2)!=GetForegroundWindow()){
+            pendingWheel=0;return;
+        }
+        if(auto!=0)Pause();
+        int limit=wheelLimit;
+        int step=Math.Sign(pendingWheel)*Math.Min(limit,Math.Abs(pendingWheel));
+        pendingWheel-=step;lastWheel=step;waitingForFrame=true;stillFrames=0;sentAt=DateTime.UtcNow;
+        mouse_event(0x800,0,0,step,ownWheel);
+    }
     readonly bool fullScreen;
     readonly Rectangle sourceArea;
     readonly Timer timer=new Timer{Interval=65};
@@ -368,7 +465,7 @@ partial class LongShot:Form {
         Shown+=(s,e)=>{
             RegisterHotKey(Handle,401,0x4000,27);
             if(fullScreen&&(firstWheel==0||!region.Contains(Cursor.Position)))Cursor.Position=center;
-            RefreshPreview();timer.Start();
+            RefreshPreview();RestorePage();BeginWheel();timer.Start();
         };
     }
     public bool CanShow {get{return !controls.IsEmpty&&!controls.IntersectsWith(hole);}}
@@ -407,7 +504,7 @@ partial class LongShot:Form {
     }
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;
-        if(background!=null)g.DrawImageUnscaled(background,0,0);
+        if(background!=null)g.DrawImage(background,e.ClipRectangle,e.ClipRectangle,GraphicsUnit.Pixel);
         using(var p=new Pen(blue,2))g.DrawRectangle(p,Rectangle.Inflate(hole,1,1));
         if(join.height>0&&!preview.IsEmpty){
             double scale=Math.Min(preview.Width/(double)join.width,preview.Height/(double)join.height);
@@ -432,7 +529,7 @@ partial class LongShot:Form {
         (auto>0?up:down).BackColor=Color.LightBlue;
     }
     void Restart(){
-        Pause();failedAt=DateTime.MinValue;join.Dispose();join=new Stitcher();ready=false;firstWheel=0;
+        pendingWheel=0;waitingForFrame=false;Pause();failedAt=DateTime.MinValue;join.Dispose();join=new Stitcher();ready=false;firstWheel=0;
         timer.Start();TickFrame();
     }
     void RefreshPreview(){
@@ -442,7 +539,7 @@ partial class LongShot:Form {
             if(!floating.Visible){
                 floating.Show(this);
                 // WinForms can activate an owned preview despite WS_EX_NOACTIVATE.
-                if(fullScreen||GetForegroundWindow()==floating.Handle)RestorePage();
+                if(GetForegroundWindow()==floating.Handle)RestorePage();
             }
         }
         if(!preview.IsEmpty)Invalidate(Rectangle.Inflate(preview,3,3));
@@ -453,37 +550,55 @@ partial class LongShot:Form {
             if(!ready){
                 ready=true;
                 if(firstWheel!=0&&region.Contains(Cursor.Position)&&ModifierKeys==Keys.None){
-                    mouse_event(0x800,0,0,firstWheel,UIntPtr.Zero);firstWheel=0;return;
+                    int initial=firstWheel;firstWheel=0;
+                    if(pendingWheel==0||Math.Sign(pendingWheel)==Math.Sign(initial))
+                        QueueWheel(WindowFromPoint(Cursor.Position),initial);
+                    AdvanceWheel();return;
                 }
             }
-            int oldY=join.ViewY,n;
+            int oldY=join.ViewY,oldHeight=join.height,n;
             using(var b=floating==null?QuickShot.Grab(region):floating.CaptureArea(region))n=join.Add(b);
             string old=message;
             if(n==-1){
-                if(failedAt==DateTime.MinValue)failedAt=DateTime.UtcNow;
+                if(failedAt==DateTime.MinValue){
+                    failedAt=DateTime.UtcNow;pendingWheel=0;
+                }
+                waitingForFrame=false;AdvanceWheel();
                 if((DateTime.UtcNow-failedAt).TotalMilliseconds>1000){
                     Pause();message="缺少重叠，请稍回滚";
                 }
             }else if(n==-2){
-                Pause();message="已达上限，请保存";
+                pendingWheel=0;Pause();message="已达上限，请保存";
             }else{
                 failedAt=DateTime.MinValue;
+                if(waitingForFrame&&Math.Abs(lastWheel)>=120&&(n>0||oldY!=join.ViewY)&&oldHeight>0){
+                    int moved=Math.Max(n,Math.Abs(oldY-join.ViewY));
+                    int steps=(int)(.55*region.Height*Math.Abs(lastWheel)/(120.0*moved));
+                    wheelLimit=120*Math.Max(1,Math.Min(3,steps));
+                }
+                if(n>0||oldY!=join.ViewY||(++stillFrames>=3&&(DateTime.UtcNow-sentAt).TotalMilliseconds>230))
+                    waitingForFrame=false;
+                AdvanceWheel();
                 message=auto==0?"在选区内上下滚动":"移动鼠标暂停";
                 if(auto!=0){
                     if(Cursor.Position!=center||WindowFromPoint(center)!=target||ModifierKeys!=Keys.None)Pause();
                     else if(DateTime.UtcNow>=nextStep){
                         if(n==0&&oldY==join.ViewY)unchanged++;else unchanged=0;
                         if(unchanged>=5){Pause();message="画面未变化，已暂停";}
-                        else{mouse_event(0x800,0,0,auto,UIntPtr.Zero);nextStep=DateTime.UtcNow.AddMilliseconds(380);}
+                        else{mouse_event(0x800,0,0,auto,ownWheel);nextStep=DateTime.UtcNow.AddMilliseconds(380);}
                     }
                     else if(n>0||oldY!=join.ViewY)unchanged=0;
                 }
             }
-            if(n>0||oldY!=join.ViewY||message!=old)RefreshPreview();
-        }catch(Exception ex){Pause();timer.Stop();QuickShot.Error(ex);}
+            timer.Interval=pendingWheel!=0||waitingForFrame?32:65;
+            if(n>0||oldY!=join.ViewY||message!=old)previewDirty=true;
+            if(previewDirty&&(pendingWheel==0||(DateTime.UtcNow-lastPreview).TotalMilliseconds>=450)){
+                RefreshPreview();lastPreview=DateTime.UtcNow;previewDirty=false;
+            }
+        }catch(Exception ex){Pause();timer.Stop();EndWheel();QuickShot.Error(ex);}
     }
     void Finish(int mode){
-        timer.Stop();Pause();
+        timer.Stop();EndWheel();Pause();
         if(ready)TickFrame();
         if(join.count==0){timer.Start();return;}
         var b=join.Finish();
@@ -499,9 +614,10 @@ partial class LongShot:Form {
                 using(var styled=FrameStyle.Render(b,cornerRadius,addShadow))ok=QuickShot.Export(styled,mode==1);
             }else ok=QuickShot.Export(b,mode==1);
         }
-        if(ok)Close();else{RegisterHotKey(Handle,401,0x4000,27);timer.Start();}
+        if(ok)Close();else{RegisterHotKey(Handle,401,0x4000,27);BeginWheel();timer.Start();}
     }
     protected override void OnFormClosed(FormClosedEventArgs e){
+        EndWheel();
         if(floating!=null)floating.Dispose();
         UnregisterHotKey(Handle,401);timer.Dispose();join.Dispose();
         if(background!=null)background.Dispose();
