@@ -148,6 +148,20 @@ class Stitcher:IDisposable {
            hi[best]-lo[best]<Math.Min(55,h/6))return int.MinValue;
         return best-range;
     }
+    // Reject a repeated paragraph when the surrounding moving text disagrees.
+    static bool ConsistentShift(int[] a,int[] b,int d,int top,int bottom,int left,int right){
+        int guard=Math.Min(90,(bottom-top-Math.Abs(d))/5);
+        if(guard<1)return false;
+        int agree=0,conflict=0;
+        for(int y=top+guard+Math.Max(0,-d);y<bottom-guard-Math.Max(0,d);y++){
+            for(int x=left;x<right;x++){
+                int i=y*columns+x,k=i+d*columns;
+                if(Math.Abs(a[i]-b[i])<16)continue;
+                if(Math.Abs(a[k]-b[i])<12)agree++;else conflict++;
+            }
+        }
+        return agree>conflict*5;
+    }
     int Offset(int[] a,int[] b,int h){
         matchScore=0;
         long same=0;
@@ -182,11 +196,6 @@ class Stitcher:IDisposable {
         if(bottom-top<h/3){top=0;bottom=h;}
         int span=bottom-top;
         seamBias=(top-(h-bottom))/2;
-        int shift=EdgeShift(a,b,h);
-        if(shift!=int.MinValue){
-            matchScore=.04*Math.Abs(shift)/h;
-            return shift;
-        }
         // Compare the interior shared by both frames. Ignore stationary fades
         // at the viewport edges and normalize by detail so blank margins
         // cannot outscore aligned text.
@@ -221,6 +230,11 @@ class Stitcher:IDisposable {
         }
         bool uncertain=score>.40||second-score<.012;
         if(uncertain||score-.16*Math.Abs(best)/h>.035){
+            int shift=EdgeShift(a,b,h);
+            if(shift!=int.MinValue&&ConsistentShift(a,b,shift,top,bottom,left,right)){
+                matchScore=.16*Math.Abs(shift)/h+.04;
+                return shift;
+            }
             ambiguousText=false;
             int forward=TextOffset(a,b,top,bottom,left,right);
             if(forward!=int.MinValue)return forward;
