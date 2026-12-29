@@ -13,24 +13,26 @@ partial class Editor {
         return f;
     }
     // Keep the full resolution image; only the viewport and annotation coordinates move.
-    void Pan(int amount){
+    void Pan(int amount,bool horizontal=false){
+        if(horizontal&&area.Width<=Width||!horizontal&&imported&&area.Height<=Height-248)return;
         if(input!=null)EndText(false);
         int top=Math.Min(52,Math.Max(Height-196-area.Height,area.Y+amount));
-        int dy=top-area.Y;
-        if(dy==0)return;
-        area.Offset(0,dy);
+        int dx=horizontal?Math.Min(0,Math.Max(Width-area.Width,area.X+amount))-area.X:0;
+        int dy=horizontal?0:top-area.Y;
+        if(dx==0&&dy==0)return;
+        area.Offset(dx,dy);
         foreach(var m in System.Linq.Enumerable.Concat(marks,redo)){
-            m.a.Offset(0,dy);m.b.Offset(0,dy);
+            m.a.Offset(dx,dy);m.b.Offset(dx,dy);
             for(int j=0;j<m.points.Count;j++){
-                var pt=m.points[j];pt.Offset(0,dy);m.points[j]=pt;
+                var pt=m.points[j];pt.Offset(dx,dy);m.points[j]=pt;
             }
         }
         Invalidate();
     }
     protected override void OnMouseWheel(MouseEventArgs e){
         base.OnMouseWheel(e);
-        if(e.Delta==0||Capture||ModifierKeys!=Keys.None||input!=null||waterInput!=null)return;
-        if(longEdit){Pan(e.Delta);return;}
+        if(e.Delta==0||Capture||picking||ModifierKeys!=Keys.None&&!(imported&&ModifierKeys==Keys.Shift)||input!=null||waterInput!=null)return;
+        if(longEdit){Pan(e.Delta,ModifierKeys==Keys.Shift);return;}
         if(!area.Contains(e.Location)||frameBar.Contains(e.Location)||Hit(e.Location)!=-1)return;
         wheelStart=e.Delta;Action(9);wheelStart=0;
     }

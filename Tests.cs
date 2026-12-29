@@ -73,6 +73,7 @@ class Tests {
                 using(var highlight=new Editor(new Bitmap(1100,640),new Rectangle(0,0,1100,640),false))highlight.TestHighlights();
                 using(var pin=new Pin(new Bitmap(b),Point.Empty)){pin.Close();}
                 using(var edit=Editor.LongImage(new Bitmap(720,1800),new Rectangle(0,0,1100,640),null,0,false)){edit.TestPan();}
+                Editor.TestPictureTools();
                 LongShot.TestDocument();
                 using(var scroll=new LongShot(new Rectangle(10,10,200,220))){scroll.Close();}
             }
@@ -141,6 +142,48 @@ partial class Editor{
         using(var result=Result())if(result.GetPixel(230,220).R!=255||result.GetPixel(10,10).R!=0)
             throw new Exception("overlapping highlights");
         source.Dispose();tip.Dispose();
+    }
+    public static void TestPictureTools(){
+        var bounds=new Rectangle(0,0,1100,640);
+        var color=Color.FromArgb(9,108,245);
+        if(ColorCode(color,false)!="#096CF5"||ColorCode(color,true)!="rgb(9, 108, 245)")
+            throw new Exception("color values");
+        using(var desktop=new Bitmap(1100,640))
+        using(var picker=Picker(desktop,bounds,new Point(404,292)))
+        using(var output=new Bitmap(1100,640)){
+            using(var g=Graphics.FromImage(desktop)){
+                g.Clear(Color.WhiteSmoke);
+                using(var fill=new SolidBrush(color))g.FillEllipse(fill,278,222,130,130);
+            }
+            using(var g=Graphics.FromImage(output)){
+                picker.OnPaint(new PaintEventArgs(g,bounds));
+                if(output.GetPixel(404,292).ToArgb()!=color.ToArgb())throw new Exception("picker sample");
+                if(Environment.GetEnvironmentVariable("QUICKSHOT_FIXTURE")=="1")output.Save("bin/picker.png",ImageFormat.Png);
+                foreach(var p in new[]{Point.Empty,new Point(1099,639)}){
+                    picker.sample=p;picker.OnPaint(new PaintEventArgs(g,bounds));
+                }
+            }
+        }
+        string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".png");
+        try{
+            using(var original=new Bitmap(1700,1260)){
+                original.SetPixel(5,5,Color.FromArgb(128,90,110,120));
+                original.SetPixel(1699,1259,color);
+                original.Save(path,ImageFormat.Png);
+            }
+            using(var image=LoadPicture(path))
+            using(var editor=Import(image,bounds)){
+                using(var stream=File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
+                var a=editor.area;
+                editor.Commit(new Mark{tool=0,solid=true,width=2,color=Color.Red,a=new Point(a.Left+80,a.Top+90),b=new Point(a.Left+130,a.Top+140)});
+                editor.Pan(-240,true);editor.Pan(-480);
+                using(var result=editor.Result()){
+                    if(result.Size!=image.Size||result.GetPixel(5,5).A!=128||result.GetPixel(1,1).A!=0||
+                       result.GetPixel(1699,1259).ToArgb()!=color.ToArgb()||result.GetPixel(100,110).R!=255)
+                        throw new Exception("import alpha, pan or annotation");
+                }
+            }
+        }finally{if(File.Exists(path))File.Delete(path);}
     }
     public void TestPan(){
         using(var g=Graphics.FromImage(source))g.Clear(Color.White);

@@ -18,7 +18,7 @@ partial class Editor:Form {
     TextBox input;
     Mark writing;
     public Editor(Bitmap b,Rectangle bounds,bool scroll,bool ocr=false){
-        ocrFirst=ocr;
+        ocrFirst=ocr;ImportDrop();
         source=b;screen=bounds;scrollFirst=scroll;
         Text="QuickShot  ·  区域截图";FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.Manual;Bounds=bounds;
@@ -29,8 +29,9 @@ partial class Editor:Form {
     }
     protected override void OnPaint(PaintEventArgs e){
         Graphics g=e.Graphics;
-        if(longEdit){g.Clear(Color.FromArgb(55,61,73));g.DrawImageUnscaled(source,area.Location);}
+        if(longEdit){g.Clear(Color.FromArgb(55,61,73));if(imported)DrawImport(g);else g.DrawImageUnscaled(source,area.Location);}
         else g.DrawImageUnscaled(source,0,0);
+        if(picking){PaintPicker(g);return;}
         g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         var state=g.Save();
         if(area.Width>0&&area.Height>0)using(var path=Mark.Round(area,Radius*2))g.SetClip(path,CombineMode.Exclude);
@@ -39,7 +40,7 @@ partial class Editor:Form {
 
         if(area.Width<1||area.Height<1){
             Point pt=PointToClient(Cursor.Position);
-            Badge(g,ocrFirst?"提取文字   ·   拖动框选文字区域":scrollFirst?"滚动截图   ·   框选可滚动内容，避开固定栏":"拖动框选   ·   Ctrl + A 全屏   ·   Esc 取消",pt.X+17,pt.Y+19);
+            Badge(g,ocrFirst?"提取文字   ·   拖动框选文字区域":scrollFirst?"滚动截图   ·   框选可滚动内容，避开固定栏":"拖动框选  ·  Ctrl+O 导入  ·  C 取色  ·  Esc 退出",pt.X+17,pt.Y+19);
             return;
         }
         if(shadow)FrameStyle.Shadow(g,area,Radius);
@@ -51,7 +52,7 @@ partial class Editor:Form {
             g.DrawRectangle(Pens.DodgerBlue,q.X-4,q.Y-4,8,8);
         }
         if(DrawingCrop)Badge(g,area.Width+" × "+area.Height,area.X,area.Y<34?area.Y+6:area.Y-33);
-        else {Toolbar(g);FramePanel(g);}
+        else {Toolbar(g);FramePanel(g);if(imported)ImportHint(g);}
     }
     void PaintMarks(Graphics g){
         int start=MaskStart;
@@ -106,6 +107,11 @@ partial class Editor:Form {
     }
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);
+        if(picking){
+            if(e.Button==MouseButtons.Right)Close();
+            else if(e.Button==MouseButtons.Left)Pick(e.Location,ModifierKeys==Keys.Shift);
+            return;
+        }
         if(e.Button==MouseButtons.Right&&waterInput!=null){Capture=false;CloseWater(true);return;}
         if(e.Button==MouseButtons.Right){showColors=false;Capture=false;if(input!=null)EndText(true);else if(tool!=-1){selected=null;tool=-1;Invalidate();}else Close();return;}
         tip.Hide(this);
@@ -172,6 +178,7 @@ partial class Editor:Form {
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
+        if(picking){sample=e.Location;Invalidate();return;}
         if(shadeSliding){SlideShade(e.X);return;}
         if(styleSliding){SlideWidth(e.X);return;}
         if(beforeShape!=null){AdjustShape(e.Location);return;}
@@ -253,6 +260,15 @@ partial class Editor:Form {
         if(scrollFirst&&!area.IsEmpty){scrollFirst=false;Action(9);}
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(picking)return PickerKey(key);
+        if(area.IsEmpty&&!Capture&&!dragging){
+            if(key==(Keys.Control|Keys.O)||key==(Keys.Control|Keys.V)){
+                ImportFromEditor(null,key==(Keys.Control|Keys.V));return true;
+            }
+            if(key==Keys.C||key==Keys.R){
+                Pick(PointToClient(Cursor.Position),key==Keys.R);return true;
+            }
+        }
         if(waterInput!=null){
             if(key==Keys.Escape&&waterPalette){waterPalette=false;Invalidate();return true;}
             if(key==Keys.Enter||key==Keys.Escape){CloseWater(key==Keys.Escape);return true;}
@@ -283,7 +299,7 @@ partial class Editor:Form {
         return base.ProcessCmdKey(ref msg,key);
     }
     public Bitmap Result(){
-        Bitmap result=source.Clone(longEdit?new Rectangle(Point.Empty,source.Size):area,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+        Bitmap result=source.Clone(longEdit?new Rectangle(Point.Empty,source.Size):area,imported?System.Drawing.Imaging.PixelFormat.Format32bppArgb:System.Drawing.Imaging.PixelFormat.Format32bppRgb);
         using(Graphics g=Graphics.FromImage(result)){
             g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;g.TranslateTransform(-area.X,-area.Y);PaintMarks(g);
         }

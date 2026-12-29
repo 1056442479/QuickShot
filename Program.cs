@@ -13,8 +13,8 @@ class QuickShot:Form {
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
     static string file=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuickShot","settings.txt");
     const string run=@"Software\Microsoft\Windows\CurrentVersion\Run";
-    string[] keys={"Alt+A","Alt+S","Alt+P","Alt+D"};
-    string[] actions={"区域截图","滚动截图","固定剪贴板图片","提取文字"};
+    string[] keys={"Alt+A","Alt+S","Alt+P","Alt+D","Ctrl+Alt+C","Ctrl+Alt+I"};
+    string[] actions={"区域截图","滚动截图","固定剪贴板图片","提取文字","屏幕取色","导入图片编辑"};
     static bool jpg,copy=true,quiet=true;
     NotifyIcon tray=new NotifyIcon();
     W.Window settings;
@@ -65,7 +65,7 @@ class QuickShot:Form {
         try{
             if(!fresh){
                 string[] p=File.ReadAllLines(file);
-                if(p.Length>=5){Array.Copy(p,keys,3);if(p.Length>=7)keys[3]=p[6];jpg=p[3]=="jpg";copy=p[4]=="yes";quiet=p.Length<6||p[5]=="yes";}
+                if(p.Length>=5){Array.Copy(p,keys,3);if(p.Length>=7)keys[3]=p[6];if(p.Length>=9){keys[4]=p[7];keys[5]=p[8];}jpg=p[3]=="jpg";copy=p[4]=="yes";quiet=p.Length<6||p[5]=="yes";}
             }else Persist(true);
         }catch(Exception e){Error(e);}
         string fail=Bind();
@@ -79,7 +79,7 @@ class QuickShot:Form {
             if(start)k.SetValue("QuickShot","\""+Application.ExecutablePath+"\" --tray");
             else k.DeleteValue("QuickShot",false);
         }
-        File.WriteAllLines(file,new[]{keys[0],keys[1],keys[2],jpg?"jpg":"png",copy?"yes":"no",quiet?"yes":"no",keys[3]});
+        File.WriteAllLines(file,new[]{keys[0],keys[1],keys[2],jpg?"jpg":"png",copy?"yes":"no",quiet?"yes":"no",keys[3],keys[4],keys[5]});
     }
     string Bind(){
         var menu=new ContextMenuStrip();
@@ -105,7 +105,22 @@ class QuickShot:Form {
         if(m.Msg==0x312)Start(m.WParam.ToInt32()-100);
         base.WndProc(ref m);
     }
+    public static void ColorCopied(string value){
+        if(main!=null)main.tray.ShowBalloonTip(1500,"已复制颜色",value,ToolTipIcon.Info);
+    }
+    void OpenPicture(string path){
+        if(busy)return;
+        busy=true;
+        try{
+            if(settings!=null)settings.Close();
+            if(path==null)path=Editor.ChooseFile(null);
+            if(path==null){busy=false;return;}
+            var b=Editor.LoadPicture(path);
+            Editor.Import(b,Screen.FromPoint(Cursor.Position).Bounds).Show();
+        }catch(Exception ex){busy=false;Error(ex);}
+    }
     void Start(int i){
+        if(i==5){OpenPicture(null);return;}
         if(busy)return;
         if(i==2){
             using(Image im=Clipboard.GetImage()){
@@ -118,7 +133,12 @@ class QuickShot:Form {
         Timer delay=new Timer{Interval=130};
         delay.Tick+=(s,e)=>{
             delay.Dispose();
-            try{Rectangle r=SystemInformation.VirtualScreen;new Editor(Grab(r),r,i==1,i==3).Show();}
+            try{
+                Rectangle r=SystemInformation.VirtualScreen;
+                var desktop=Grab(r);
+                var editor=i==4?Editor.Picker(desktop,r,Cursor.Position):new Editor(desktop,r,i==1,i==3);
+                editor.Show();
+            }
             catch(Exception ex){busy=false;Error(ex);}
         };delay.Start();
     }
@@ -147,6 +167,14 @@ class QuickShot:Form {
         C.TextBox[] edits=new C.TextBox[keys.Length];
         for(int i=0;i<keys.Length;i++){edits[i]=new C.TextBox{Text=keys[i]};Row(panel,actions[i],edits[i]);}
         panel.Children.Add(new C.TextBlock{Text="输入组合键名称，例如 Ctrl+Shift+A",Foreground=W.Media.Brushes.SlateGray,FontSize=12});
+        var drop=new C.Button{Content="选择图片或将图片拖到此处编辑",Height=38,Margin=new W.Thickness(0,14,0,0),AllowDrop=true};
+        drop.Click+=(s,e)=>OpenPicture(null);
+        drop.DragOver+=(s,e)=>{e.Effects=e.Data.GetDataPresent(W.DataFormats.FileDrop)?W.DragDropEffects.Copy:W.DragDropEffects.None;e.Handled=true;};
+        drop.Drop+=(s,e)=>{
+            var files=e.Data.GetData(W.DataFormats.FileDrop) as string[];
+            if(files!=null&&files.Length>0)OpenPicture(files[0]);
+        };
+        panel.Children.Add(drop);
         var ok=new C.Button{Content="保存设置",Background=W.Media.Brushes.RoyalBlue,Foreground=W.Media.Brushes.White,BorderThickness=new W.Thickness(0),Height=40,Margin=new W.Thickness(0,20,0,0)};
         ok.Click+=(s,e)=>{
             var old=keys;
